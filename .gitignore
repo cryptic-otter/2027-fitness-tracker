@@ -7,6 +7,11 @@ node_modules/
 config.local.js
 *.local.json
 
+# Personal watch & health exports (never commit private health data)
+*.csv
+*.gpx
+com.samsung.*.csv
+
 # OS generated files
 .DS_Store
 Thumbs.db

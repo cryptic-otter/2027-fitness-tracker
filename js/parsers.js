@@ -9,7 +9,7 @@
 
   const EARTH_RADIUS_MILES = 3958.7613;
 
-  // Common Samsung Health exercise_type numeric codes
+  // Samsung Health com.samsung.health.exercise.exercise_type numeric codes
   const SAMSUNG_EXERCISE_MAP = {
     1001: 'Walk',
     1002: 'Run',
@@ -17,6 +17,7 @@
     13001: 'Trail Run',
     14001: 'Swim',
     15001: 'Treadmill Run',
+    15003: 'Other',
     15005: 'Elliptical',
     15006: 'Rowing',
     9002: 'StairMaster',
@@ -36,19 +37,33 @@
     return EARTH_RADIUS_MILES * c;
   }
 
-  function formatPace(durationMin, distanceMi) {
-    const dur = Number(durationMin);
-    const dist = Number(distanceMi);
-    if (!dur || !dist || dur <= 0 || dist <= 0) return '';
-    const paceMin = dur / dist;
-    if (!isFinite(paceMin) || paceMin <= 0 || paceMin > 120) return '';
-    let mins = Math.floor(paceMin);
-    let secs = Math.round((paceMin - mins) * 60);
+  function formatMinSec(totalMinutes) {
+    if (!isFinite(totalMinutes) || totalMinutes <= 0 || totalMinutes > 180) return '';
+    let mins = Math.floor(totalMinutes);
+    let secs = Math.round((totalMinutes - mins) * 60);
     if (secs === 60) {
       mins += 1;
       secs = 0;
     }
-    return `${mins}:${String(secs).padStart(2, '0')} /mi`;
+    return `${mins}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function formatPace(durationMin, distanceMi, activity) {
+    const dur = Number(durationMin);
+    const dist = Number(distanceMi);
+    if (!dur || !dist || dur <= 0 || dist <= 0) return '';
+
+    // Swimmers track pace per 100m
+    if (String(activity || '').toLowerCase().includes('swim')) {
+      const meters = dist * 1609.344;
+      const per100m = dur / (meters / 100);
+      const formatted = formatMinSec(per100m);
+      return formatted ? `${formatted} /100m` : '';
+    }
+
+    const paceMin = dur / dist;
+    const formatted = formatMinSec(paceMin);
+    return formatted ? `${formatted} /mi` : '';
   }
 
   function formatDateLocal(dateObj) {
@@ -59,22 +74,56 @@
     return `${y}-${m}-${d}`;
   }
 
+  function formatDateUTC(dateObj) {
+    if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) return '';
+    const y = dateObj.getUTCFullYear();
+    const m = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  /**
+   * Samsung Health stores start_time in UTC ("2026-12-21 11:57:49.398")
+   * alongside a separate time_offset ("UTC-0500" or "UTC+0200").
+   * Applies the recorded offset deterministically so evening workouts stay on the true local date.
+   */
+  function parseSamsungDateTime(startTimeRaw, timeOffsetRaw) {
+    const str = String(startTimeRaw || '').trim();
+    if (!str) return '';
+
+    const offsetMatch = String(timeOffsetRaw || '').trim().match(/^UTC([+-])(\d{2}):?(\d{2})$/i);
+    const dtMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/);
+
+    if (dtMatch && offsetMatch) {
+      const utcMs = Date.UTC(
+        Number(dtMatch[1]),
+        Number(dtMatch[2]) - 1,
+        Number(dtMatch[3]),
+        Number(dtMatch[4]),
+        Number(dtMatch[5]),
+        Number(dtMatch[6] || 0)
+      );
+      const sign = offsetMatch[1] === '-' ? -1 : 1;
+      const offsetMinutes = sign * (Number(offsetMatch[2]) * 60 + Number(offsetMatch[3]));
+      return formatDateUTC(new Date(utcMs + offsetMinutes * 60000));
+    }
+
+    return parseDateToISO(str);
+  }
+
   function parseDateToISO(raw) {
     if (raw === null || raw === undefined) return '';
     const str = String(raw).trim();
     if (!str) return '';
 
-    // Pure YYYY-MM-DD prefix (preserve exact date without timezone shift)
     const pureDate = str.match(/^(\d{4}-\d{2}-\d{2})$/);
     if (pureDate) return pureDate[1];
 
-    // Numeric epoch timestamp (seconds or milliseconds)
     if (/^\d{10,13}$/.test(str)) {
       const ms = str.length === 10 ? Number(str) * 1000 : Number(str);
       return formatDateLocal(new Date(ms));
     }
 
-    // YYYY-MM-DD HH:MM:SS (Samsung Health style — extract date cleanly if no TZ)
     const ymdSpace = str.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
     if (ymdSpace && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(str)) {
       return ymdSpace[1];
@@ -95,23 +144,23 @@
 
   function normalizeActivity(raw) {
     const str = String(raw || '').trim();
-    if (!str) return 'Run';
+    if (!str) return 'Other';
 
-    if (/^\d+$/.test(str) && SAMSUNG_EXERCISE_MAP[Number(str)]) {
-      return SAMSUNG_EXERCISE_MAP[Number(str)];
+    if (/^\d+$/.test(str)) {
+      return SAMSUNG_EXERCISE_MAP[Number(str)] || 'Other';
     }
 
     const lower = str.toLowerCase();
     if (lower.includes('treadmill')) return 'Treadmill Run';
     if (lower.includes('trail')) return 'Trail Run';
     if (lower.includes('run') || lower.includes('jog')) return 'Run';
+    if (lower.includes('swim')) return 'Swim';
     if (lower.includes('cycl') || lower.includes('bike') || lower.includes('biking') || lower.includes('spin')) return 'Cycling';
     if (lower.includes('row')) return 'Rowing';
     if (lower.includes('stair')) return 'StairMaster';
-    if (lower.includes('swim')) return 'Swim';
     if (lower.includes('ellip')) return 'Elliptical';
     if (lower.includes('walk') || lower.includes('hik')) return 'Walk';
-    return 'Run';
+    return 'Other';
   }
 
   function parseDurationMinutes(raw, headerName, isSamsung) {
@@ -119,7 +168,6 @@
     const str = String(raw).trim();
     if (!str) return 0;
 
-    // HH:MM:SS or MM:SS format
     if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(str)) {
       const parts = str.split(':').map(Number);
       if (parts.length === 3) {
@@ -145,11 +193,9 @@
     ) {
       return Math.round((num / 60) * 10) / 10;
     }
-    // If header explicitly mentions min, keep as minutes
     if (h.includes('min')) {
       return Math.round(num * 10) / 10;
     }
-    // Heuristic: values > 300 without unit are likely seconds
     if (num > 300) {
       return Math.round((num / 60) * 10) / 10;
     }
@@ -227,7 +273,6 @@
         if (!isNaN(lat) && !isNaN(lon) && prevLat !== null && prevLon !== null) {
           const stepMi = haversineMiles(prevLat, prevLon, lat, lon);
           const dtSec = !isNaN(tMs) && prevTimeMs !== null ? (tMs - prevTimeMs) / 1000 : null;
-          // Filter obvious single-point GPS teleport glitches (> 35 mph instant jump)
           const isGlitch = dtSec !== null && dtSec > 0 && stepMi / (dtSec / 3600) > 65;
           if (!isGlitch && stepMi >= 0) {
             totalMiles += stepMi;
@@ -258,7 +303,7 @@
       ? formatDateLocal(new Date(firstTimestamp))
       : parseDateToISO(metaTime) || App.Storage.getTodayISO();
     const activity = normalizeActivity(trkType || trkName || 'Run');
-    const pace = formatPace(durationMin, distanceMi);
+    const pace = formatPace(durationMin, distanceMi, activity);
     const notes = trkName || `Imported from ${fileName || 'watch.gpx'}`;
 
     return {
@@ -331,19 +376,41 @@
     return rows.filter((r) => r.some((cell) => cell !== ''));
   }
 
-  function findColumnIndex(headers, candidates) {
-    const normalized = headers.map((h) => h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+  function findColumnIndex(headers, exactRawNames, candidates, excludeSubstrings) {
+    const rawLower = headers.map((h) => String(h || '').trim().toLowerCase());
+    const excludes = (excludeSubstrings || []).map((s) => s.toLowerCase());
 
-    for (let c = 0; c < candidates.length; c++) {
-      const target = candidates[c];
-      const exactIdx = normalized.indexOf(target);
-      if (exactIdx !== -1) return exactIdx;
+    const isExcluded = (idx) => {
+      const h = rawLower[idx];
+      return excludes.some((ex) => h.includes(ex));
+    };
+
+    // 1. Exact raw header match (prioritizes Samsung dotted names like com.samsung.health.exercise.distance)
+    for (let i = 0; i < (exactRawNames || []).length; i++) {
+      const target = exactRawNames[i].toLowerCase();
+      const idx = rawLower.indexOf(target);
+      if (idx !== -1 && !isExcluded(idx)) return idx;
     }
 
+    // 2. Exact leaf-name match (part after last dot, normalized)
+    const leafNormalized = headers.map((h) => {
+      const raw = String(h || '').trim();
+      const leaf = raw.includes('.') ? raw.slice(raw.lastIndexOf('.') + 1) : raw;
+      return leaf.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    });
+
     for (let c = 0; c < candidates.length; c++) {
       const target = candidates[c];
-      const partialIdx = normalized.findIndex((h) => h.includes(target));
-      if (partialIdx !== -1) return partialIdx;
+      const idx = leafNormalized.findIndex((h, i) => h === target && !isExcluded(i));
+      if (idx !== -1) return idx;
+    }
+
+    // 3. Partial normalized match across full header (respecting excludes like incline_distance)
+    const fullNormalized = headers.map((h) => String(h || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+    for (let c = 0; c < candidates.length; c++) {
+      const target = candidates[c];
+      const idx = fullNormalized.findIndex((h, i) => h.includes(target) && !isExcluded(i));
+      if (idx !== -1) return idx;
     }
 
     return -1;
@@ -355,9 +422,19 @@
       throw new Error('CSV file must contain a header row and at least one workout row.');
     }
 
+    const preamble = String(rows[0][0] || '').toLowerCase();
     const isSamsungPreamble =
-      String(rows[0][0] || '').toLowerCase().includes('com.samsung.') ||
-      String(fileName || '').toLowerCase().includes('samsung');
+      preamble.includes('com.samsung.') || String(fileName || '').toLowerCase().includes('samsung');
+
+    // Detect non-exercise Samsung Health files early with a helpful message
+    if (
+      preamble.startsWith('com.samsung.') &&
+      !preamble.includes('exercise')
+    ) {
+      throw new Error(
+        `This looks like "${rows[0][0]}". For Running & Swimming workouts, upload your com.samsung.shealth.exercise.*.csv file instead.`
+      );
+    }
 
     // Locate the real header row (handles Samsung Health 1-line metadata preamble)
     let headerRowIdx = 0;
@@ -376,40 +453,40 @@
       isSamsungPreamble ||
       headers.some((h) => h.toLowerCase().includes('com.samsung.health.exercise'));
 
-    const dateIdx = findColumnIndex(headers, [
-      'start time',
-      'activity date',
-      'workout date',
-      'date',
-      'create time',
-      'timestamp',
-    ]);
-    const activityIdx = findColumnIndex(headers, [
-      'exercise type',
-      'activity type',
-      'workout type',
-      'activity',
-      'sport',
-      'type',
-    ]);
-    const durationIdx = findColumnIndex(headers, [
-      'duration min',
-      'moving time',
-      'elapsed time',
-      'duration',
-      'active time',
-      'time',
-    ]);
-    const distanceIdx = findColumnIndex(headers, [
-      'distance mi',
-      'distance miles',
-      'distance km',
-      'distance m',
-      'total distance',
-      'distance',
-    ]);
-    const paceIdx = findColumnIndex(headers, ['avg pace', 'average pace', 'pace']);
-    const notesIdx = findColumnIndex(headers, ['comment', 'notes', 'activity name', 'title', 'name', 'description']);
+    const dateIdx = findColumnIndex(
+      headers,
+      ['com.samsung.health.exercise.start_time'],
+      ['start time', 'activity date', 'workout date', 'date', 'create time', 'timestamp']
+    );
+    const offsetIdx = findColumnIndex(
+      headers,
+      ['com.samsung.health.exercise.time_offset'],
+      ['time offset', 'timezone', 'tz']
+    );
+    const activityIdx = findColumnIndex(
+      headers,
+      ['com.samsung.health.exercise.exercise_type'],
+      ['exercise type', 'activity type', 'workout type', 'activity', 'sport', 'type'],
+      ['custom_type', 'source_type', 'mission_type', 'count_type']
+    );
+    const durationIdx = findColumnIndex(
+      headers,
+      ['com.samsung.health.exercise.duration'],
+      ['duration min', 'moving time', 'elapsed time', 'duration', 'active time', 'time']
+    );
+    const distanceIdx = findColumnIndex(
+      headers,
+      ['com.samsung.health.exercise.distance'],
+      ['distance mi', 'distance miles', 'distance km', 'distance m', 'total distance', 'distance'],
+      ['incline', 'decline']
+    );
+    const paceIdx = findColumnIndex(headers, [], ['avg pace', 'average pace', 'pace'], ['pace_info', 'pace_live']);
+    const commentIdx = findColumnIndex(
+      headers,
+      ['com.samsung.health.exercise.comment'],
+      ['comment', 'notes', 'description']
+    );
+    const titleIdx = findColumnIndex(headers, ['title'], ['activity name', 'title', 'name'], ['pkg_name', 'package_name']);
 
     if (durationIdx === -1 && distanceIdx === -1) {
       throw new Error('Could not recognize Duration or Distance columns in this CSV.');
@@ -420,16 +497,37 @@
       const cols = rows[r];
       const durationMin =
         durationIdx !== -1 ? parseDurationMinutes(cols[durationIdx], headers[durationIdx], isSamsung) : 0;
+      const rawDistVal = distanceIdx !== -1 ? cols[distanceIdx] : '';
       const distanceMi =
-        distanceIdx !== -1 ? parseDistanceMiles(cols[distanceIdx], headers[distanceIdx], isSamsung) : 0;
+        distanceIdx !== -1 ? parseDistanceMiles(rawDistVal, headers[distanceIdx], isSamsung) : 0;
 
       if (durationMin <= 0 && distanceMi <= 0) continue;
 
-      const date = (dateIdx !== -1 && parseDateToISO(cols[dateIdx])) || App.Storage.getTodayISO();
+      const rawDate = dateIdx !== -1 ? cols[dateIdx] : '';
+      const rawOffset = offsetIdx !== -1 ? cols[offsetIdx] : '';
+      const date =
+        (isSamsung && rawOffset ? parseSamsungDateTime(rawDate, rawOffset) : parseDateToISO(rawDate)) ||
+        App.Storage.getTodayISO();
+
       const activity = normalizeActivity(activityIdx !== -1 ? cols[activityIdx] : 'Run');
       const rawPace = paceIdx !== -1 ? String(cols[paceIdx] || '').trim() : '';
-      const pace = rawPace || formatPace(durationMin, distanceMi);
-      const notes = (notesIdx !== -1 ? String(cols[notesIdx] || '').trim() : '') || `Imported from ${fileName || 'watch.csv'}`;
+      const pace = rawPace || formatPace(durationMin, distanceMi, activity);
+
+      const commentText = commentIdx !== -1 ? String(cols[commentIdx] || '').trim() : '';
+      const titleText = titleIdx !== -1 ? String(cols[titleIdx] || '').trim() : '';
+      let notes = commentText || titleText;
+      if (!notes && activity === 'Swim' && isSamsung && Number(rawDistVal) > 0) {
+        notes = `${Math.round(Number(rawDistVal))} m swim • Samsung Health`;
+      } else if (!notes) {
+        notes = isSamsung ? 'Samsung Health' : `Imported from ${fileName || 'watch.csv'}`;
+      }
+
+      const distLabel =
+        activity === 'Swim' && isSamsung && Number(rawDistVal) > 0
+          ? `${Math.round(Number(rawDistVal))} m (${distanceMi} mi)`
+          : distanceMi > 0
+          ? `${distanceMi} mi`
+          : '';
 
       workouts.push({
         date,
@@ -439,7 +537,7 @@
         pace,
         source: 'Watch',
         notes,
-        summaryLabel: `${date} • ${activity} • ${distanceMi ? distanceMi + ' mi' : durationMin + ' min'}${durationMin ? ' (' + durationMin + 'm)' : ''}`,
+        summaryLabel: `${date} • ${activity}${distLabel ? ' • ' + distLabel : ''} (${durationMin} min${pace ? ', ' + pace : ''})`,
       });
     }
 
@@ -475,6 +573,7 @@
     parseWatchFile,
     parseGPX,
     parseCSV,
+    parseSamsungDateTime,
     formatPace,
     haversineMiles,
   };

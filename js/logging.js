@@ -15,6 +15,9 @@
     cardioPerson: null,
     cardioSource: 'Manual',
     parsedWorkouts: [],
+    parsedFormat: '',
+    watchFilterType: 'run_swim', // 'run_swim' | 'all'
+    watchFilterPeriod: 'all', // '30d' | '2027' | '2026' | 'all'
     suppPerson: 'Both',
     suppActivity: 'Walk',
     suppDuration: 30,
@@ -330,11 +333,26 @@
             <span id="watchImportText" class="import-summary-text"></span>
             <button type="button" id="clearWatchImportBtn" class="btn btn-ghost">Clear</button>
           </div>
+          <div id="watchFilterControls" class="watch-filter-bar hidden">
+            <div class="segmented is-compact" role="group" aria-label="Filter watch workouts">
+              <button type="button" class="segmented-btn is-active" data-watch-type="run_swim">Runs &amp; Swims</button>
+              <button type="button" class="segmented-btn" data-watch-type="all">All Types</button>
+            </div>
+            <select id="watchPeriodSelect" class="select year-select" aria-label="Filter watch timeframe">
+              <option value="30d">Last 30 Days</option>
+              <option value="2027">2027</option>
+              <option value="2026">2026</option>
+              <option value="all">All Dates</option>
+            </select>
+          </div>
           <div id="watchRowPickerWrap" class="hidden" style="margin-top:8px;">
             <label class="field">
-              <span class="field-label">Multiple workouts found in CSV — choose one to auto-fill:</span>
+              <span class="field-label" id="watchPickerLabel">Select a workout to auto-fill below:</span>
               <select id="watchRowPicker" class="select"></select>
             </label>
+          </div>
+          <div id="watchBatchWrap" class="watch-batch-row hidden">
+            <button type="button" id="watchBatchImportBtn" class="btn btn-secondary btn-block"></button>
           </div>
         </div>
       </div>
@@ -414,6 +432,122 @@
     });
   }
 
+  function isRunOrSwim(activity) {
+    const a = String(activity || '').toLowerCase();
+    return a.includes('run') || a.includes('swim');
+  }
+
+  function isWorkoutAlreadyLogged(workout, person) {
+    const existing = (App.State.data && App.State.data.cardio) || [];
+    return existing.some(
+      (c) =>
+        c.date === workout.date &&
+        c.person === person &&
+        String(c.activity || '').toLowerCase() === String(workout.activity || '').toLowerCase() &&
+        Math.abs((Number(c.durationMin) || 0) - (Number(workout.durationMin) || 0)) <= 0.6 &&
+        Math.abs((Number(c.distanceMi) || 0) - (Number(workout.distanceMi) || 0)) <= 0.05
+    );
+  }
+
+  function getFilteredWatchWorkouts() {
+    const all = uiState.parsedWorkouts || [];
+    const today = new Date();
+    const cutoff30 = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30);
+    const cutoff30ISO = `${cutoff30.getFullYear()}-${String(cutoff30.getMonth() + 1).padStart(2, '0')}-${String(cutoff30.getDate()).padStart(2, '0')}`;
+
+    return all.filter((w) => {
+      if (uiState.watchFilterType === 'run_swim' && !isRunOrSwim(w.activity)) return false;
+      if (uiState.watchFilterPeriod === '30d') return (w.date || '') >= cutoff30ISO;
+      if (uiState.watchFilterPeriod === '2027') return (w.date || '').startsWith('2027-');
+      if (uiState.watchFilterPeriod === '2026') return (w.date || '').startsWith('2026-');
+      return true;
+    });
+  }
+
+  function refreshWatchPickerUI(autoFillFirst) {
+    const summary = document.getElementById('watchImportSummary');
+    const summaryText = document.getElementById('watchImportText');
+    const filterBar = document.getElementById('watchFilterControls');
+    const pickerWrap = document.getElementById('watchRowPickerWrap');
+    const picker = document.getElementById('watchRowPicker');
+    const pickerLabel = document.getElementById('watchPickerLabel');
+    const batchWrap = document.getElementById('watchBatchWrap');
+    const batchBtn = document.getElementById('watchBatchImportBtn');
+
+    if (!summary || !uiState.parsedWorkouts.length) return;
+
+    const total = uiState.parsedWorkouts.length;
+    const runSwimCount = uiState.parsedWorkouts.filter((w) => isRunOrSwim(w.activity)).length;
+    const filtered = getFilteredWatchWorkouts();
+    const newUnlogged = filtered.filter((w) => !isWorkoutAlreadyLogged(w, uiState.cardioPerson));
+
+    summary.classList.remove('hidden');
+
+    if (total === 1) {
+      filterBar?.classList.add('hidden');
+      pickerWrap?.classList.add('hidden');
+      batchWrap?.classList.add('hidden');
+      if (summaryText) {
+        summaryText.textContent = `✓ Parsed ${uiState.parsedFormat}: ${uiState.parsedWorkouts[0].summaryLabel}`;
+      }
+      if (autoFillFirst) fillCardioFormFromWorkout(uiState.parsedWorkouts[0]);
+      return;
+    }
+
+    if (summaryText) {
+      summaryText.textContent = `✓ Parsed ${uiState.parsedFormat}: ${runSwimCount} Runs & Swims (${total} total rows)`;
+    }
+
+    filterBar?.classList.remove('hidden');
+    document.querySelectorAll('[data-watch-type]').forEach((btn) => {
+      const t = btn.getAttribute('data-watch-type');
+      btn.classList.toggle('is-active', t === uiState.watchFilterType);
+      if (t === 'run_swim') btn.textContent = `Runs & Swims (${runSwimCount})`;
+      if (t === 'all') btn.textContent = `All (${total})`;
+    });
+    const periodSel = document.getElementById('watchPeriodSelect');
+    if (periodSel) periodSel.value = uiState.watchFilterPeriod;
+
+    if (pickerWrap && picker) {
+      pickerWrap.classList.remove('hidden');
+      const shown = filtered.slice(0, 150);
+      if (pickerLabel) {
+        pickerLabel.textContent =
+          filtered.length > shown.length
+            ? `Showing newest ${shown.length} of ${filtered.length} matching workouts — pick one to auto-fill:`
+            : `Matching workouts (${filtered.length}) — pick one to auto-fill:`;
+      }
+
+      if (shown.length === 0) {
+        picker.innerHTML = '<option value="">No workouts match this filter / timeframe</option>';
+      } else {
+        picker.innerHTML = shown
+          .map((w, idx) => {
+            const dup = isWorkoutAlreadyLogged(w, uiState.cardioPerson) ? ' [✓ Logged]' : '';
+            return `<option value="${idx}">${escapeHtml(w.summaryLabel + dup)}</option>`;
+          })
+          .join('');
+        if (autoFillFirst) {
+          fillCardioFormFromWorkout(shown[0]);
+        }
+      }
+    }
+
+    if (batchWrap && batchBtn) {
+      if (newUnlogged.length > 1) {
+        const cap = Math.min(newUnlogged.length, 50);
+        batchWrap.classList.remove('hidden');
+        batchBtn.disabled = false;
+        batchBtn.textContent =
+          newUnlogged.length > 50
+            ? `⚡ Batch Import Newest ${cap} of ${newUnlogged.length} Unlogged (${App.Storage.formatPersonLabel(uiState.cardioPerson)})`
+            : `⚡ Batch Import ${newUnlogged.length} Unlogged Workouts (${App.Storage.formatPersonLabel(uiState.cardioPerson)})`;
+      } else {
+        batchWrap.classList.add('hidden');
+      }
+    }
+  }
+
   function fillCardioFormFromWorkout(workout) {
     if (!workout) return;
     const setVal = (id, v) => {
@@ -436,7 +570,7 @@
 
     setVal('cDuration', workout.durationMin || '');
     setVal('cDistance', workout.distanceMi || '');
-    setVal('cPace', workout.pace || App.Parsers.formatPace(workout.durationMin, workout.distanceMi));
+    setVal('cPace', workout.pace || App.Parsers.formatPace(workout.durationMin, workout.distanceMi, workout.activity));
     setVal('cNotes', workout.notes || '');
     applyCardioSourceUI('Watch');
   }
@@ -445,34 +579,23 @@
     try {
       const parsed = await App.Parsers.parseWatchFile(file);
       uiState.parsedWorkouts = parsed.workouts;
+      uiState.parsedFormat = parsed.format;
 
-      const summary = document.getElementById('watchImportSummary');
-      const summaryText = document.getElementById('watchImportText');
-      const pickerWrap = document.getElementById('watchRowPickerWrap');
-      const picker = document.getElementById('watchRowPicker');
+      const hasRunSwim = parsed.workouts.some((w) => isRunOrSwim(w.activity));
+      uiState.watchFilterType = hasRunSwim ? 'run_swim' : 'all';
 
-      if (summary && summaryText) {
-        summary.classList.remove('hidden');
-        const count = parsed.workouts.length;
-        summaryText.textContent =
-          count === 1
-            ? `✓ Parsed ${parsed.format}: ${parsed.workouts[0].summaryLabel}`
-            : `✓ Parsed ${parsed.format}: ${count} workouts found (newest pre-filled below)`;
-      }
+      // Default period smartly: 2027 if 2027 rows exist, else Last 30 Days if any exist, else All
+      const matchingType = parsed.workouts.filter((w) => (hasRunSwim ? isRunOrSwim(w.activity) : true));
+      const has2027 = matchingType.some((w) => (w.date || '').startsWith('2027-'));
+      const today = new Date();
+      const cutoff30 = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30);
+      const cutoff30ISO = `${cutoff30.getFullYear()}-${String(cutoff30.getMonth() + 1).padStart(2, '0')}-${String(cutoff30.getDate()).padStart(2, '0')}`;
+      const has30d = matchingType.some((w) => (w.date || '') >= cutoff30ISO);
 
-      if (pickerWrap && picker) {
-        if (parsed.workouts.length > 1) {
-          pickerWrap.classList.remove('hidden');
-          picker.innerHTML = parsed.workouts
-            .map((w, idx) => `<option value="${idx}">${escapeHtml(w.summaryLabel)}</option>`)
-            .join('');
-        } else {
-          pickerWrap.classList.add('hidden');
-        }
-      }
+      uiState.watchFilterPeriod = has2027 ? '2027' : has30d ? '30d' : 'all';
 
-      fillCardioFormFromWorkout(parsed.workouts[0]);
-      App.UI.showToast(`Auto-filled from ${parsed.format}`);
+      refreshWatchPickerUI(true);
+      App.UI.showToast(`Loaded ${parsed.format} (${parsed.workouts.length} workout${parsed.workouts.length === 1 ? '' : 's'})`);
     } catch (err) {
       App.UI.showToast(err.message || 'Could not parse watch file', 'error');
     }
@@ -532,10 +655,70 @@
       fileInput.value = '';
     });
 
+    document.querySelectorAll('[data-watch-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        uiState.watchFilterType = btn.getAttribute('data-watch-type');
+        refreshWatchPickerUI(true);
+      });
+    });
+
+    document.getElementById('watchPeriodSelect')?.addEventListener('change', (e) => {
+      uiState.watchFilterPeriod = e.target.value;
+      refreshWatchPickerUI(true);
+    });
+
     document.getElementById('watchRowPicker')?.addEventListener('change', (e) => {
       const idx = Number(e.target.value);
-      if (uiState.parsedWorkouts[idx]) {
-        fillCardioFormFromWorkout(uiState.parsedWorkouts[idx]);
+      const filtered = getFilteredWatchWorkouts();
+      if (!isNaN(idx) && filtered[idx]) {
+        fillCardioFormFromWorkout(filtered[idx]);
+      }
+    });
+
+    document.getElementById('watchBatchImportBtn')?.addEventListener('click', async () => {
+      const filtered = getFilteredWatchWorkouts();
+      const unlogged = filtered
+        .filter((w) => !isWorkoutAlreadyLogged(w, uiState.cardioPerson))
+        .slice(0, 50);
+
+      if (!unlogged.length) {
+        App.UI.showToast('All matching workouts are already logged!');
+        return;
+      }
+
+      const btn = document.getElementById('watchBatchImportBtn');
+      if (btn) btn.disabled = true;
+
+      let imported = 0;
+      try {
+        for (let i = 0; i < unlogged.length; i++) {
+          const w = unlogged[i];
+          if (btn) btn.textContent = `Importing ${i + 1} / ${unlogged.length}...`;
+          const entry = {
+            date: w.date,
+            person: uiState.cardioPerson,
+            activity: w.activity,
+            durationMin: w.durationMin,
+            distanceMi: w.distanceMi,
+            pace: w.pace,
+            source: 'Watch',
+            notes: w.notes,
+          };
+          const res = await App.API.appendEntry('Cardio', entry, App.State.settings);
+          App.State.data = res.data;
+          imported += 1;
+        }
+        App.UI.showToast(`Imported ${imported} watch workouts!`);
+        App.UI.renderAll();
+      } catch (err) {
+        App.UI.showToast(
+          imported > 0
+            ? `Imported ${imported} before error: ${err.message}`
+            : err.message || 'Batch import failed',
+          'error'
+        );
+      } finally {
+        refreshWatchPickerUI(false);
       }
     });
 
@@ -549,6 +732,7 @@
       btn.addEventListener('click', () => {
         uiState.cardioPerson = btn.getAttribute('data-c-person');
         document.querySelectorAll('[data-c-person]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        if (uiState.parsedWorkouts.length) refreshWatchPickerUI(false);
       });
     });
 
@@ -559,13 +743,15 @@
     const recalcPace = () => {
       const dur = Number(document.getElementById('cDuration')?.value);
       const dist = Number(document.getElementById('cDistance')?.value);
+      const act = document.getElementById('cActivity')?.value || 'Run';
       const paceEl = document.getElementById('cPace');
       if (paceEl && dur > 0 && dist > 0) {
-        paceEl.value = App.Parsers.formatPace(dur, dist);
+        paceEl.value = App.Parsers.formatPace(dur, dist, act);
       }
     };
     document.getElementById('cDuration')?.addEventListener('input', recalcPace);
     document.getElementById('cDistance')?.addEventListener('input', recalcPace);
+    document.getElementById('cActivity')?.addEventListener('change', recalcPace);
 
     document.getElementById('cardioForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
