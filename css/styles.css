@@ -345,6 +345,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin-bottom: 14px;
   padding: 12px 14px;
   border-radius: var(--radius-md);
   background: rgba(245, 158, 11, 0.1);
@@ -938,6 +939,76 @@ button {
   font-weight: 700;
   color: var(--text-muted);
   text-transform: uppercase;
+}
+
+.race-name {
+  margin-top: 6px;
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.dash-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.year-select {
+  width: auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.stat-denom {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.heatmap-wrap {
+  margin-top: 16px;
+}
+
+.day-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.day-detail-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.day-detail-person {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.day-detail-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 0.83rem;
+}
+
+.day-detail-list li + li {
+  margin-top: 2px;
+}
+
+.strength-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
 }
 
 /* Chart Container */
