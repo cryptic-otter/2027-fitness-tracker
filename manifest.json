@@ -1,0 +1,17 @@
+{
+  "name": "2027 Fitness & Movement Tracker",
+  "short_name": "2027 Tracker",
+  "description": "Mobile-friendly workout logger and 2027 movement & race reflection tracker.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

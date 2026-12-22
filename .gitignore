@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Environment variables & local secrets
+.env
+.env.*
+config.local.js
+*.local.json
+
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+Desktop.ini
+
+# Editor & temporary files
+.vscode/
+.idea/
+*.log
+*.swp
+*.tmp

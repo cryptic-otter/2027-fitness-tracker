@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#10b981" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>2027 Fitness &amp; Movement Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- Sticky Header -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <img src="./assets/icon.svg" alt="" class="brand-mark" />
+        <div class="brand-text">
+          <h1 class="brand-title">2027 Movement Tracker</h1>
+          <p class="brand-subtitle">Weights • Cardio • Daily 30-Min Goal</p>
+        </div>
+      </div>
+
+      <nav class="desktop-nav" aria-label="Primary">
+        <button type="button" class="desktop-nav-btn is-active" data-view="log">Quick Log</button>
+        <button type="button" class="desktop-nav-btn" data-view="dashboard">Reflection Dashboard</button>
+      </nav>
+
+      <div class="header-actions">
+        <span id="syncStatusPill" class="status-pill is-demo" title="Current data source">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="syncStatusText">Demo Mode</span>
+        </span>
+        <button type="button" id="refreshBtn" class="icon-btn" aria-label="Refresh data" title="Sync / Refresh data">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+        </button>
+        <button type="button" id="openSettingsBtn" class="icon-btn" aria-label="Open Settings" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="app-main">
+    <!-- Demo Mode Banner -->
+    <div id="demoBanner" class="demo-banner" role="status">
+      <div>
+        <strong>Demo Mode Active</strong> — Exploring sample 2027 data locally. Connect your Google Sheet anytime in Settings.
+      </div>
+      <button type="button" id="bannerSettingsBtn" class="btn btn-ghost">Connect Sheet</button>
+    </div>
+
+    <!-- VIEW 1: QUICK LOG -->
+    <section id="view-log" class="view-section" aria-label="Quick Log">
+      <div class="segmented" role="tablist" aria-label="Workout Type">
+        <button type="button" class="segmented-btn is-active" role="tab" aria-selected="true" data-log-tab="weights">
+          🏋️ Weights
+        </button>
+        <button type="button" class="segmented-btn" role="tab" aria-selected="false" data-log-tab="cardio">
+          🏃 Cardio
+        </button>
+        <button type="button" class="segmented-btn" role="tab" aria-selected="false" data-log-tab="supplemental">
+          🧘 Shared / 1-Tap
+        </button>
+      </div>
+
+      <div id="log-panel-weights" class="card" role="tabpanel">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Gym Weights</h2>
+            <p class="card-subtitle">Manual lift logging with 1-tap Copy Last Session.</p>
+          </div>
+          <span class="badge badge-strength" id="demoWeightsCount">0 logged</span>
+        </div>
+        <div id="weightsTabRoot">
+          <p class="field-hint">Quick-log Weights form arrives in Phase 3. Demo dataset is loaded and ready.</p>
+        </div>
+      </div>
+
+      <div id="log-panel-cardio" class="card hidden" role="tabpanel">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Cardio</h2>
+            <p class="card-subtitle">Upload watch GPX/CSV exports or log manually.</p>
+          </div>
+          <span class="badge badge-race" id="demoCardioCount">0 logged</span>
+        </div>
+        <div id="cardioTabRoot">
+          <p class="field-hint">Watch GPX/CSV parser &amp; Cardio form arrive in Phase 3.</p>
+        </div>
+      </div>
+
+      <div id="log-panel-supplemental" class="card hidden" role="tabpanel">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Supplemental / Shared</h2>
+            <p class="card-subtitle">1-tap logger for walks, yoga, stretching, and home sessions.</p>
+          </div>
+          <span class="badge badge-accent" id="demoSupplementalCount">0 logged</span>
+        </div>
+        <div id="supplementalTabRoot">
+          <p class="field-hint">1-tap Supplemental logger arrives in Phase 3.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: REFLECTION DASHBOARD -->
+    <section id="view-dashboard" class="view-section hidden" aria-label="Reflection Dashboard">
+      <div class="card" id="dashboardMovementRoot">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">30-Minute Daily Movement</h2>
+            <p class="card-subtitle">2027 reflection heatmap across Cardio, Weights &amp; Supplemental.</p>
+          </div>
+        </div>
+        <p class="field-hint">Interactive 2027 heatmap, streaks &amp; yearly counter arrive in Phase 4.</p>
+      </div>
+
+      <div class="card" id="dashboardRaceRoot">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">2027 Race Prep Block</h2>
+            <p class="card-subtitle">Live countdowns &amp; running mileage build.</p>
+          </div>
+        </div>
+        <p class="field-hint">Philly Love Run &amp; Chicago Half Marathon countdowns + mileage chart arrive in Phase 4.</p>
+      </div>
+
+      <div class="card" id="dashboardStrengthRoot">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Strength Trends</h2>
+            <p class="card-subtitle">Weight, estimated 1RM, and volume progression over time.</p>
+          </div>
+        </div>
+        <p class="field-hint">Interactive Chart.js strength progression graph arrives in Phase 4.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" aria-label="Mobile Navigation">
+    <button type="button" class="mobile-nav-btn is-active" data-view="log">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 8v8" />
+        <path d="M8 12h8" />
+      </svg>
+      <span>Log</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-view="dashboard">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="7" height="9" rx="1" />
+        <rect x="14" y="3" width="7" height="5" rx="1" />
+        <rect x="14" y="12" width="7" height="9" rx="1" />
+        <rect x="3" y="16" width="7" height="5" rx="1" />
+      </svg>
+      <span>Dashboard</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" id="mobileSettingsBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle" class="modal-title">Settings &amp; Connection</h2>
+        <button type="button" id="closeSettingsBtn" class="icon-btn" aria-label="Close Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div id="settingsModalBody">
+        <p class="field-hint">Full Google Sheets Web App settings and connection tester will be wired up in Phase 2.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- Scripts (deferred, modular namespace — works on both GitHub Pages and local file://) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script defer src="./js/config.js"></script>
+  <script defer src="./js/demoData.js"></script>
+  <script defer src="./js/storage.js"></script>
+  <script defer src="./js/app.js"></script>
+</body>
+</html>
