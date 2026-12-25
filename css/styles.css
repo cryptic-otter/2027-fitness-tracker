@@ -20,6 +20,10 @@
   --race-strong: #ea580c;
   --race-soft: rgba(249, 115, 22, 0.14);
 
+  --cardio: #0ea5e9;
+  --cardio-strong: #0284c7;
+  --cardio-soft: rgba(14, 165, 233, 0.14);
+
   --strength: #6366f1;
   --strength-strong: #4f46e5;
   --strength-soft: rgba(99, 102, 241, 0.14);
@@ -763,6 +767,11 @@ button {
   color: var(--race-strong);
 }
 
+.badge-cardio {
+  background: var(--cardio-soft);
+  color: var(--cardio-strong);
+}
+
 .badge-strength {
   background: var(--strength-soft);
   color: var(--strength-strong);
@@ -1022,6 +1031,37 @@ button {
   flex-wrap: wrap;
   gap: 12px;
   align-items: flex-end;
+}
+
+.cardio-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.cardio-log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.cardio-search-input {
+  width: min(100%, 260px);
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+
+.cardio-more-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
 }
 
 /* Chart Container */

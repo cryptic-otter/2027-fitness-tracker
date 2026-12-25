@@ -458,8 +458,9 @@
     return all.filter((w) => {
       if (uiState.watchFilterType === 'run_swim' && !isRunOrSwim(w.activity)) return false;
       if (uiState.watchFilterPeriod === '30d') return (w.date || '') >= cutoff30ISO;
-      if (uiState.watchFilterPeriod === '2027') return (w.date || '').startsWith('2027-');
-      if (uiState.watchFilterPeriod === '2026') return (w.date || '').startsWith('2026-');
+      if (/^\d{4}$/.test(uiState.watchFilterPeriod)) {
+        return (w.date || '').startsWith(`${uiState.watchFilterPeriod}-`);
+      }
       return true;
     });
   }
@@ -506,7 +507,22 @@
       if (t === 'all') btn.textContent = `All (${total})`;
     });
     const periodSel = document.getElementById('watchPeriodSelect');
-    if (periodSel) periodSel.value = uiState.watchFilterPeriod;
+    if (periodSel) {
+      const years = Array.from(
+        new Set(
+          uiState.parsedWorkouts
+            .map((w) => String(w.date || '').slice(0, 4))
+            .filter((y) => /^\d{4}$/.test(y))
+        )
+      ).sort((a, b) => b.localeCompare(a));
+      if (!years.includes('2027')) years.unshift('2027');
+
+      periodSel.innerHTML =
+        '<option value="30d">Last 30 Days</option>' +
+        years.map((y) => `<option value="${y}">${y}</option>`).join('') +
+        '<option value="all">All Dates</option>';
+      periodSel.value = uiState.watchFilterPeriod;
+    }
 
     if (pickerWrap && picker) {
       pickerWrap.classList.remove('hidden');

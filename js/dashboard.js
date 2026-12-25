@@ -16,14 +16,35 @@
     heatmapYear: 2027,
     selectedDate: null,
     mileageFilter: 'Me', // 'Me' | 'Her' | 'All'
+    cardioPerson: 'All', // 'Me' | 'Her' | 'All'
+    cardioActivity: 'ALL', // 'ALL' | activity name
+    cardioYear: 'ALL', // 'ALL' | '2027' | '2026' | ...
+    cardioMetric: 'distance', // 'distance' | 'duration' | 'sessions'
+    cardioSearch: '',
+    cardioLimit: 25,
     strengthPerson: 'Me',
     strengthExercise: '',
     strengthMetric: 'weight', // 'weight' | 'e1rm' | 'volume'
     charts: {
       mileage: null,
+      cardio: null,
       strength: null,
     },
   };
+
+  function getAvailableYears(data) {
+    const years = new Set([2027, 2026]);
+    const collect = (arr) => {
+      (arr || []).forEach((row) => {
+        const y = Number(String(row.date || '').slice(0, 4));
+        if (y >= 2000 && y <= 2100) years.add(y);
+      });
+    };
+    collect(data.weights);
+    collect(data.cardio);
+    collect(data.supplemental);
+    return Array.from(years).sort((a, b) => b - a);
+  }
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -372,8 +393,9 @@
             <button type="button" class="segmented-btn ${dashState.heatmapFilter === 'Together' ? 'is-active' : ''}" data-hm-filter="Together">Together</button>
           </div>
           <select id="heatmapYearSelect" class="select year-select" aria-label="Year">
-            <option value="2027" ${dashState.heatmapYear === 2027 ? 'selected' : ''}>2027</option>
-            <option value="2026" ${dashState.heatmapYear === 2026 ? 'selected' : ''}>2026</option>
+            ${getAvailableYears(data)
+              .map((y) => `<option value="${y}" ${dashState.heatmapYear === y ? 'selected' : ''}>${y}</option>`)
+              .join('')}
           </select>
         </div>
       </div>
@@ -913,9 +935,353 @@
     }
   }
 
+  /* ==========================================================================
+     2B. GENERAL CARDIO OVERVIEW & ALL-TIME HISTORY
+     ========================================================================== */
+
+  function renderGeneralCardioSection(data, settings) {
+    const root = document.getElementById('dashboardCardioRoot');
+    if (!root) return;
+
+    const meLabel = App.Storage.formatPersonLabel('Me', settings);
+    const herLabel = App.Storage.formatPersonLabel('Her', settings);
+    const allCardio = (data.cardio || []).slice();
+
+    // Available years from cardio rows (plus 2027/2026)
+    const cardioYearsSet = new Set();
+    allCardio.forEach((c) => {
+      const y = String(c.date || '').slice(0, 4);
+      if (/^\d{4}$/.test(y)) cardioYearsSet.add(y);
+    });
+    const cardioYears = Array.from(cardioYearsSet).sort((a, b) => b.localeCompare(a));
+
+    // Activity counts (filtered by person + year)
+    const baseFiltered = allCardio.filter((c) => {
+      if (dashState.cardioPerson !== 'All' && c.person !== dashState.cardioPerson) return false;
+      if (dashState.cardioYear !== 'ALL' && !String(c.date || '').startsWith(`${dashState.cardioYear}-`)) return false;
+      return true;
+    });
+
+    const actCounts = {};
+    baseFiltered.forEach((c) => {
+      const act = String(c.activity || 'Other').trim() || 'Other';
+      actCounts[act] = (actCounts[act] || 0) + 1;
+    });
+    const activities = Object.keys(actCounts).sort((a, b) => actCounts[b] - actCounts[a] || a.localeCompare(b));
+    if (dashState.cardioActivity !== 'ALL' && !activities.includes(dashState.cardioActivity)) {
+      dashState.cardioActivity = 'ALL';
+    }
+
+    const searchQ = dashState.cardioSearch.trim().toLowerCase();
+    const filtered = baseFiltered
+      .filter((c) => {
+        if (dashState.cardioActivity !== 'ALL' && String(c.activity || 'Other').trim() !== dashState.cardioActivity) {
+          return false;
+        }
+        if (searchQ) {
+          const hay = `${c.date} ${c.activity} ${c.notes} ${c.source} ${c.person}`.toLowerCase();
+          if (!hay.includes(searchQ)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+    const totalSessions = filtered.length;
+    const totalMiles = filtered.reduce((sum, c) => sum + (Number(c.distanceMi) || 0), 0);
+    const totalMins = filtered.reduce((sum, c) => sum + (Number(c.durationMin) || 0), 0);
+    const totalMilesRounded = Math.round(totalMiles * 10) / 10;
+    const totalHoursRounded = Math.round((totalMins / 60) * 10) / 10;
+    const avgMins = totalSessions ? Math.round((totalMins / totalSessions) * 10) / 10 : 0;
+    const avgMiles = totalSessions ? Math.round((totalMiles / totalSessions) * 100) / 100 : 0;
+    const isSwimView = dashState.cardioActivity.toLowerCase().includes('swim');
+    const totalMeters = Math.round(totalMiles * 1609.344);
+
+    // Chart buckets: by Year when All Time spans >1 year, else by Month (Jan-Dec)
+    const yearsInFiltered = Array.from(
+      new Set(filtered.map((c) => String(c.date || '').slice(0, 4)).filter((y) => /^\d{4}$/.test(y)))
+    ).sort();
+
+    const useYearlyBuckets = dashState.cardioYear === 'ALL' && yearsInFiltered.length > 1;
+    let chartLabels = [];
+    let chartValues = [];
+    let chartCounts = [];
+
+    if (useYearlyBuckets) {
+      chartLabels = yearsInFiltered;
+      const byYear = {};
+      yearsInFiltered.forEach((y) => {
+        byYear[y] = { distance: 0, duration: 0, sessions: 0 };
+      });
+      filtered.forEach((c) => {
+        const y = String(c.date || '').slice(0, 4);
+        if (!byYear[y]) return;
+        byYear[y].distance += Number(c.distanceMi) || 0;
+        byYear[y].duration += Number(c.durationMin) || 0;
+        byYear[y].sessions += 1;
+      });
+      chartValues = yearsInFiltered.map((y) => Math.round(byYear[y][dashState.cardioMetric] * 10) / 10);
+      chartCounts = yearsInFiltered.map((y) => byYear[y].sessions);
+    } else {
+      chartLabels = MONTH_NAMES;
+      const byMonth = Array.from({ length: 12 }, () => ({ distance: 0, duration: 0, sessions: 0 }));
+      filtered.forEach((c) => {
+        const mIdx = Number(String(c.date || '').slice(5, 7)) - 1;
+        if (mIdx < 0 || mIdx > 11) return;
+        byMonth[mIdx].distance += Number(c.distanceMi) || 0;
+        byMonth[mIdx].duration += Number(c.durationMin) || 0;
+        byMonth[mIdx].sessions += 1;
+      });
+      chartValues = byMonth.map((m) => Math.round(m[dashState.cardioMetric] * 10) / 10);
+      chartCounts = byMonth.map((m) => m.sessions);
+    }
+
+    const visibleRows = filtered.slice(0, dashState.cardioLimit);
+    const hasMore = filtered.length > visibleRows.length;
+
+    root.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">General Cardio Tracker</h2>
+          <p class="card-subtitle">View all uploaded Running, Swimming &amp; cardio workouts across any year.</p>
+        </div>
+
+        <div class="segmented is-compact" role="group" aria-label="General Cardio Person Filter">
+          <button type="button" class="segmented-btn ${dashState.cardioPerson === 'Me' ? 'is-active' : ''}" data-gc-person="Me">${escapeHtml(meLabel)}</button>
+          <button type="button" class="segmented-btn ${dashState.cardioPerson === 'Her' ? 'is-active' : ''}" data-gc-person="Her">${escapeHtml(herLabel)}</button>
+          <button type="button" class="segmented-btn ${dashState.cardioPerson === 'All' ? 'is-active' : ''}" data-gc-person="All">All</button>
+        </div>
+      </div>
+
+      <div class="cardio-toolbar">
+        <label class="field" style="flex:1;min-width:150px;">
+          <span class="field-label">Activity</span>
+          <select id="gcActivitySelect" class="select">
+            <option value="ALL" ${dashState.cardioActivity === 'ALL' ? 'selected' : ''}>All Cardio (${baseFiltered.length})</option>
+            ${activities
+              .map(
+                (act) =>
+                  `<option value="${escapeHtml(act)}" ${dashState.cardioActivity === act ? 'selected' : ''}>${escapeHtml(act)} (${actCounts[act]})</option>`
+              )
+              .join('')}
+          </select>
+        </label>
+
+        <label class="field" style="min-width:125px;">
+          <span class="field-label">Timeframe</span>
+          <select id="gcYearSelect" class="select">
+            <option value="ALL" ${dashState.cardioYear === 'ALL' ? 'selected' : ''}>All Time</option>
+            ${cardioYears
+              .map((y) => `<option value="${y}" ${dashState.cardioYear === y ? 'selected' : ''}>${y}</option>`)
+              .join('')}
+          </select>
+        </label>
+
+        <div class="field" style="flex:1;min-width:210px;">
+          <span class="field-label">Chart Metric</span>
+          <div class="segmented is-compact" role="group" aria-label="Cardio Chart Metric">
+            <button type="button" class="segmented-btn ${dashState.cardioMetric === 'distance' ? 'is-active' : ''}" data-gc-metric="distance">Distance</button>
+            <button type="button" class="segmented-btn ${dashState.cardioMetric === 'duration' ? 'is-active' : ''}" data-gc-metric="duration">Minutes</button>
+            <button type="button" class="segmented-btn ${dashState.cardioMetric === 'sessions' ? 'is-active' : ''}" data-gc-metric="sessions">Sessions</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="stat-grid" style="margin-top:12px;">
+        <div class="stat-tile">
+          <div class="stat-label">Workouts</div>
+          <div class="stat-value" style="color:var(--cardio-strong);">${totalSessions.toLocaleString()}</div>
+          <div class="stat-sub">${dashState.cardioYear === 'ALL' ? 'All time' : dashState.cardioYear}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Total Distance</div>
+          <div class="stat-value">${totalMilesRounded.toLocaleString()} <span class="stat-denom">mi</span></div>
+          <div class="stat-sub">${isSwimView ? `${totalMeters.toLocaleString()} m total` : `${avgMiles} mi avg`}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Total Time</div>
+          <div class="stat-value">${totalHoursRounded.toLocaleString()} <span class="stat-denom">hrs</span></div>
+          <div class="stat-sub">${Math.round(totalMins).toLocaleString()} total mins</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Avg Session</div>
+          <div class="stat-value">${avgMins} <span class="stat-denom">min</span></div>
+          <div class="stat-sub">${useYearlyBuckets ? 'Grouped by year below' : 'Grouped by month below'}</div>
+        </div>
+      </div>
+
+      ${
+        totalSessions > 0
+          ? `<div class="chart-wrap" style="margin-top:16px;">
+               <canvas id="generalCardioChart" aria-label="General Cardio History Chart"></canvas>
+             </div>`
+          : ''
+      }
+
+      <div class="recent-block">
+        <div class="cardio-log-header">
+          <span class="recent-header" style="margin:0;">Workout Log (${filtered.length.toLocaleString()})</span>
+          <input
+            type="search"
+            id="gcSearchInput"
+            class="input cardio-search-input"
+            placeholder="Search date, activity, or notes..."
+            value="${escapeHtml(dashState.cardioSearch)}"
+          />
+        </div>
+
+        <div class="entry-list">
+          ${
+            visibleRows.length === 0
+              ? '<div class="field-hint">No cardio workouts match these filters yet.</div>'
+              : visibleRows
+                  .map((c) => {
+                    const isSwim = String(c.activity || '').toLowerCase().includes('swim');
+                    const distText = c.distanceMi
+                      ? isSwim
+                        ? `${Math.round(c.distanceMi * 1609.344).toLocaleString()} m (${c.distanceMi} mi)`
+                        : `${c.distanceMi} mi`
+                      : '';
+                    return `
+                      <div class="entry-item">
+                        <div class="entry-main">
+                          <div class="entry-title">
+                            ${escapeHtml(c.activity)}${distText ? ' — ' + escapeHtml(distText) : ''} (${c.durationMin} min)
+                          </div>
+                          <div class="entry-meta">
+                            ${escapeHtml(c.date)} • ${escapeHtml(App.Storage.formatPersonLabel(c.person, settings))}${c.pace ? ' • ' + escapeHtml(c.pace) : ''}${c.notes ? ' • ' + escapeHtml(c.notes) : ''}
+                          </div>
+                        </div>
+                        <span class="badge ${c.source === 'Watch' ? 'badge-cardio' : ''}">${c.source === 'Watch' ? '⌚ Watch' : 'Manual'}</span>
+                      </div>
+                    `;
+                  })
+                  .join('')
+          }
+        </div>
+
+        ${
+          hasMore
+            ? `<div class="cardio-more-row">
+                 <button type="button" id="gcShowMoreBtn" class="btn btn-secondary">Show 25 More (${visibleRows.length} of ${filtered.length})</button>
+                 <button type="button" id="gcShowAllBtn" class="btn btn-ghost">Show All (${filtered.length})</button>
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+
+    root.querySelectorAll('[data-gc-person]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dashState.cardioPerson = btn.getAttribute('data-gc-person');
+        dashState.cardioLimit = 25;
+        renderGeneralCardioSection(data, settings);
+      });
+    });
+
+    root.querySelector('#gcActivitySelect')?.addEventListener('change', (e) => {
+      dashState.cardioActivity = e.target.value;
+      dashState.cardioLimit = 25;
+      renderGeneralCardioSection(data, settings);
+    });
+
+    root.querySelector('#gcYearSelect')?.addEventListener('change', (e) => {
+      dashState.cardioYear = e.target.value;
+      dashState.cardioLimit = 25;
+      renderGeneralCardioSection(data, settings);
+    });
+
+    root.querySelectorAll('[data-gc-metric]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dashState.cardioMetric = btn.getAttribute('data-gc-metric');
+        renderGeneralCardioSection(data, settings);
+      });
+    });
+
+    root.querySelector('#gcSearchInput')?.addEventListener('input', (e) => {
+      dashState.cardioSearch = e.target.value;
+      dashState.cardioLimit = 25;
+      renderGeneralCardioSection(data, settings);
+      const nextInput = root.querySelector('#gcSearchInput');
+      if (nextInput) {
+        nextInput.focus();
+        nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length);
+      }
+    });
+
+    root.querySelector('#gcShowMoreBtn')?.addEventListener('click', () => {
+      dashState.cardioLimit += 25;
+      renderGeneralCardioSection(data, settings);
+    });
+
+    root.querySelector('#gcShowAllBtn')?.addEventListener('click', () => {
+      dashState.cardioLimit = filtered.length;
+      renderGeneralCardioSection(data, settings);
+    });
+
+    destroyChart('cardio');
+    const canvas = document.getElementById('generalCardioChart');
+    if (canvas && totalSessions > 0 && typeof global.Chart !== 'undefined') {
+      const colors = getChartColors();
+      const unitMap = { distance: ' mi', duration: ' min', sessions: ' workouts' };
+      const unit = unitMap[dashState.cardioMetric] || '';
+
+      dashState.charts.cardio = new global.Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: chartLabels,
+          datasets: [
+            {
+              label: dashState.cardioMetric,
+              data: chartValues,
+              backgroundColor: 'rgba(14, 165, 233, 0.82)',
+              hoverBackgroundColor: '#0284c7',
+              borderRadius: 6,
+              maxBarThickness: 38,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: colors.tooltipBg,
+              callbacks: {
+                label: (ctx) => {
+                  const idx = ctx.dataIndex;
+                  const val = ctx.parsed.y;
+                  if (dashState.cardioMetric === 'sessions') {
+                    return `${val} workouts`;
+                  }
+                  return `${val.toLocaleString()}${unit} (${chartCounts[idx]} workouts)`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { color: colors.text, font: { size: 11, weight: '600' } },
+            },
+            y: {
+              beginAtZero: true,
+              grid: { color: colors.grid },
+              ticks: {
+                color: colors.text,
+                callback: (v) => `${Number(v).toLocaleString()}${dashState.cardioMetric === 'sessions' ? '' : unit}`,
+              },
+            },
+          },
+        },
+      });
+    }
+  }
+
   function render(data, settings) {
     renderMovementSection(data, settings);
     renderRacePrepSection(data, settings);
+    renderGeneralCardioSection(data, settings);
     renderStrengthSection(data, settings);
   }
 
