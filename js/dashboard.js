@@ -25,6 +25,10 @@
     runPeriod: 'ALL', // 'ALL' | '2027' | '2026' | ...
     runHeatmapYear: null,
     runHeatmapSelectedDate: null,
+    runMonthlyMode: 'RANGE', // 'RANGE' | '2027' | '2026' | ...
+    runMonthlyStartIdx: null,
+    runMonthlyEndIdx: null,
+    runMonthlyTimelineKey: '',
     runElevMode: 'monthly', // 'monthly' | 'scatter'
     runTrackerMetric: 'distance', // 'distance' | 'duration' | 'sessions'
     runTrackerSearch: '',
@@ -547,7 +551,7 @@
     renderRunningFilterBar(filteredRuns, runYears, data, settings);
     renderRunningHeatmap(allRunsForPerson, runYears, data, settings);
     renderRunningProgressGraphics(allRunsForPerson, filteredRuns, runYears, settings);
-    renderRunningMonthlyFreq(filteredRuns);
+    renderRunningMonthlyFreq(allRunsForPerson, runYears);
     renderRunningScatterplot(filteredRuns);
     renderRunningElevation(filteredRuns, data, settings);
     renderScopedCardioTracker({
@@ -643,6 +647,9 @@
       dashState.runPeriod = e.target.value;
       if (dashState.runPeriod !== 'ALL') {
         dashState.runHeatmapYear = Number(dashState.runPeriod);
+        dashState.runMonthlyMode = String(dashState.runPeriod);
+      } else {
+        dashState.runMonthlyMode = 'RANGE';
       }
       dashState.runTrackerLimit = 25;
       renderRunningTab(data, settings);
@@ -963,74 +970,185 @@
     }
   }
 
-  function renderRunningMonthlyFreq(filteredRuns) {
+  function buildContinuousRunMonths(runs) {
+    const map = {};
+    let minYM = null;
+    let maxYM = null;
+
+    (runs || []).forEach((r) => {
+      const ym = String(r.date || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(ym)) return;
+      if (!map[ym]) map[ym] = { mi: 0, count: 0 };
+      map[ym].mi += Number(r.distanceMi) || 0;
+      map[ym].count += 1;
+      if (!minYM || ym < minYM) minYM = ym;
+      if (!maxYM || ym > maxYM) maxYM = ym;
+    });
+
+    if (!minYM || !maxYM) return [];
+
+    const out = [];
+    let [y, m] = minYM.split('-').map(Number);
+    const [endY, endM] = maxYM.split('-').map(Number);
+    while (y < endY || (y === endY && m <= endM)) {
+      const ym = `${y}-${pad2(m)}`;
+      const rec = map[ym] || { mi: 0, count: 0 };
+      out.push({
+        ym,
+        label: `${MONTH_NAMES[m - 1]} '${String(y).slice(2)}`,
+        miles: Math.round(rec.mi * 10) / 10,
+        count: rec.count,
+      });
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+    return out;
+  }
+
+  function renderRunningMonthlyFreq(allRunsForPerson, runYears) {
     const root = document.getElementById('runningMonthlyFreqRoot');
     if (!root) return;
 
-    let labels = [];
-    let milesSeries = [];
-    let freqSeries = [];
+    const timeline = buildContinuousRunMonths(allRunsForPerson);
+    const maxIdx = Math.max(0, timeline.length - 1);
+    const timelineKey = `${dashState.runPerson}:${timeline.length}:${timeline[0]?.ym || ''}:${timeline[maxIdx]?.ym || ''}`;
 
-    if (dashState.runPeriod !== 'ALL') {
-      labels = MONTH_NAMES;
-      milesSeries = new Array(12).fill(0);
-      freqSeries = new Array(12).fill(0);
-      filteredRuns.forEach((r) => {
-        const m = Number(String(r.date || '').slice(5, 7)) - 1;
-        if (m >= 0 && m < 12) {
-          milesSeries[m] += Number(r.distanceMi) || 0;
-          freqSeries[m] += 1;
-        }
-      });
+    if (
+      dashState.runMonthlyTimelineKey !== timelineKey ||
+      dashState.runMonthlyStartIdx === null ||
+      dashState.runMonthlyEndIdx === null
+    ) {
+      dashState.runMonthlyTimelineKey = timelineKey;
+      dashState.runMonthlyEndIdx = maxIdx;
+      dashState.runMonthlyStartIdx = Math.max(0, maxIdx - 11);
     } else {
-      // Rolling last 12 active months across all years
-      const monthMap = {};
-      filteredRuns.forEach((r) => {
-        const ym = String(r.date || '').slice(0, 7);
-        if (!/^\d{4}-\d{2}$/.test(ym)) return;
-        if (!monthMap[ym]) monthMap[ym] = { mi: 0, count: 0 };
-        monthMap[ym].mi += Number(r.distanceMi) || 0;
-        monthMap[ym].count += 1;
-      });
-      const keys = Object.keys(monthMap).sort().slice(-12);
-      labels = keys.map((ym) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} '${ym.slice(2, 4)}`);
-      milesSeries = keys.map((ym) => monthMap[ym].mi);
-      freqSeries = keys.map((ym) => monthMap[ym].count);
+      dashState.runMonthlyEndIdx = Math.min(maxIdx, Math.max(0, dashState.runMonthlyEndIdx));
+      dashState.runMonthlyStartIdx = Math.min(dashState.runMonthlyEndIdx, Math.max(0, dashState.runMonthlyStartIdx));
     }
 
-    milesSeries = milesSeries.map((v) => Math.round(v * 10) / 10);
+    if (
+      dashState.runMonthlyMode !== 'RANGE' &&
+      !runYears.includes(Number(dashState.runMonthlyMode))
+    ) {
+      dashState.runMonthlyMode = 'RANGE';
+    }
+
+    function computeSeries() {
+      if (dashState.runMonthlyMode !== 'RANGE') {
+        const yr = String(dashState.runMonthlyMode);
+        const miles = new Array(12).fill(0);
+        const freq = new Array(12).fill(0);
+        allRunsForPerson.forEach((r) => {
+          if (!String(r.date || '').startsWith(`${yr}-`)) return;
+          const m = Number(String(r.date || '').slice(5, 7)) - 1;
+          if (m >= 0 && m < 12) {
+            miles[m] += Number(r.distanceMi) || 0;
+            freq[m] += 1;
+          }
+        });
+        return {
+          labels: MONTH_NAMES,
+          miles: miles.map((v) => Math.round(v * 10) / 10),
+          freq,
+          subtitle: `${yr} monthly distance (bars) vs. run frequency (line).`,
+        };
+      }
+
+      const slice = timeline.slice(dashState.runMonthlyStartIdx, dashState.runMonthlyEndIdx + 1);
+      const startLbl = slice[0]?.label || '';
+      const endLbl = slice[slice.length - 1]?.label || '';
+      return {
+        labels: slice.map((x) => x.label),
+        miles: slice.map((x) => x.miles),
+        freq: slice.map((x) => x.count),
+        subtitle:
+          slice.length > 0
+            ? `${startLbl} — ${endLbl} (${slice.length} mo) • total distance (bars) vs. run count (line).`
+            : 'Monthly distance (bars) vs. run frequency (line).',
+      };
+    }
+
+    const initial = computeSeries();
+    const isRangeMode = dashState.runMonthlyMode === 'RANGE';
+    const showSlider = isRangeMode && timeline.length > 1;
+    const startPct = maxIdx > 0 ? (dashState.runMonthlyStartIdx / maxIdx) * 100 : 0;
+    const endPct = maxIdx > 0 ? (dashState.runMonthlyEndIdx / maxIdx) * 100 : 100;
+    const startLabel = timeline[dashState.runMonthlyStartIdx]?.label || '';
+    const endLabel = timeline[dashState.runMonthlyEndIdx]?.label || '';
+    const monthSpan = dashState.runMonthlyEndIdx - dashState.runMonthlyStartIdx + 1;
 
     root.innerHTML = `
       <div class="card-header">
         <div>
           <h2 class="card-title">Monthly Distance &amp; Frequency</h2>
-          <p class="card-subtitle">
-            ${dashState.runPeriod === 'ALL'
-              ? 'Last 12 active months — total distance (bars) vs. number of runs (line).'
-              : `${dashState.runPeriod} monthly distance (bars) vs. run frequency (line).`}
-          </p>
+          <p class="card-subtitle" id="runMonthlyFreqSubtitle">${escapeHtml(initial.subtitle)}</p>
         </div>
+        <select id="runMonthlyYearSelect" class="select year-select" aria-label="Monthly Distance Year or Custom Range">
+          <option value="RANGE" ${isRangeMode ? 'selected' : ''}>Custom Range (Slider)</option>
+          ${runYears
+            .map(
+              (y) =>
+                `<option value="${y}" ${String(dashState.runMonthlyMode) === String(y) ? 'selected' : ''}>${y} (Jan–Dec)</option>`
+            )
+            .join('')}
+        </select>
       </div>
+
       ${
-        filteredRuns.length === 0
+        showSlider
+          ? `
+        <div class="range-slider-panel">
+          <div class="range-slider-top">
+            <span class="range-pill" id="runFreqRangeLabel">${escapeHtml(startLabel)} — ${escapeHtml(endLabel)} (${monthSpan} mo)</span>
+            <div class="range-presets">
+              <button type="button" class="btn btn-ghost range-preset-btn" data-run-preset="6">6M</button>
+              <button type="button" class="btn btn-ghost range-preset-btn" data-run-preset="12">12M</button>
+              <button type="button" class="btn btn-ghost range-preset-btn" data-run-preset="all">All</button>
+            </div>
+          </div>
+          <div class="dual-range-wrap">
+            <div class="dual-range-track"></div>
+            <div class="dual-range-fill" id="runFreqRangeFill" style="left:${startPct}%;width:${Math.max(0, endPct - startPct)}%;"></div>
+            <input type="range" id="runFreqRangeStart" class="dual-range-input" min="0" max="${maxIdx}" step="1" value="${dashState.runMonthlyStartIdx}" aria-label="Start month" />
+            <input type="range" id="runFreqRangeEnd" class="dual-range-input" min="0" max="${maxIdx}" step="1" value="${dashState.runMonthlyEndIdx}" aria-label="End month" />
+          </div>
+          <div class="range-slider-bounds">
+            <span>${escapeHtml(timeline[0]?.label || '')}</span>
+            <span>${escapeHtml(timeline[maxIdx]?.label || '')}</span>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        allRunsForPerson.length === 0
           ? '<p class="field-hint">No runs logged for this filter yet.</p>'
           : '<div class="chart-wrap-tall"><canvas id="runningMonthlyFreqChart" aria-label="Monthly Distance and Frequency Chart"></canvas></div>'
       }
     `;
 
+    root.querySelector('#runMonthlyYearSelect')?.addEventListener('change', (e) => {
+      dashState.runMonthlyMode = e.target.value;
+      renderRunningMonthlyFreq(allRunsForPerson, runYears);
+    });
+
     destroyChart('runMonthlyFreq');
     const canvas = document.getElementById('runningMonthlyFreqChart');
-    if (canvas && filteredRuns.length > 0 && typeof global.Chart !== 'undefined') {
+    if (canvas && allRunsForPerson.length > 0 && typeof global.Chart !== 'undefined') {
       const colors = getChartColors();
       dashState.charts.runMonthlyFreq = new global.Chart(canvas.getContext('2d'), {
         type: 'bar',
         data: {
-          labels,
+          labels: initial.labels,
           datasets: [
             {
               type: 'bar',
               label: 'Distance (mi)',
-              data: milesSeries,
+              data: initial.miles,
               yAxisID: 'y',
               backgroundColor: 'rgba(249, 115, 22, 0.78)',
               hoverBackgroundColor: '#ea580c',
@@ -1040,7 +1158,7 @@
             {
               type: 'line',
               label: 'Runs (#)',
-              data: freqSeries,
+              data: initial.freq,
               yAxisID: 'y1',
               borderColor: '#10b981',
               backgroundColor: '#10b981',
@@ -1075,6 +1193,70 @@
             },
           },
         },
+      });
+    }
+
+    if (showSlider) {
+      const startInput = root.querySelector('#runFreqRangeStart');
+      const endInput = root.querySelector('#runFreqRangeEnd');
+      const fillEl = root.querySelector('#runFreqRangeFill');
+      const labelEl = root.querySelector('#runFreqRangeLabel');
+      const subEl = root.querySelector('#runMonthlyFreqSubtitle');
+
+      const syncSliderLive = (changed) => {
+        let sIdx = Number(startInput.value);
+        let eIdx = Number(endInput.value);
+        if (sIdx > eIdx) {
+          if (changed === 'start') {
+            sIdx = eIdx;
+            startInput.value = String(sIdx);
+          } else {
+            eIdx = sIdx;
+            endInput.value = String(eIdx);
+          }
+        }
+        dashState.runMonthlyStartIdx = sIdx;
+        dashState.runMonthlyEndIdx = eIdx;
+
+        const leftPct = maxIdx > 0 ? (sIdx / maxIdx) * 100 : 0;
+        const rightPct = maxIdx > 0 ? (eIdx / maxIdx) * 100 : 100;
+        if (fillEl) {
+          fillEl.style.left = `${leftPct}%`;
+          fillEl.style.width = `${Math.max(0, rightPct - leftPct)}%`;
+        }
+
+        const next = computeSeries();
+        const span = eIdx - sIdx + 1;
+        if (labelEl) {
+          labelEl.textContent = `${timeline[sIdx]?.label || ''} — ${timeline[eIdx]?.label || ''} (${span} mo)`;
+        }
+        if (subEl) subEl.textContent = next.subtitle;
+
+        const chart = dashState.charts.runMonthlyFreq;
+        if (chart) {
+          chart.data.labels = next.labels;
+          chart.data.datasets[0].data = next.miles;
+          chart.data.datasets[1].data = next.freq;
+          chart.update('none');
+        }
+      };
+
+      startInput?.addEventListener('input', () => syncSliderLive('start'));
+      endInput?.addEventListener('input', () => syncSliderLive('end'));
+
+      root.querySelectorAll('[data-run-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const preset = btn.getAttribute('data-run-preset');
+          if (preset === 'all') {
+            startInput.value = '0';
+            endInput.value = String(maxIdx);
+          } else {
+            const count = Number(preset) || 12;
+            endInput.value = String(maxIdx);
+            startInput.value = String(Math.max(0, maxIdx - (count - 1)));
+          }
+          syncSliderLive('end');
+        });
       });
     }
   }
