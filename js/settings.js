@@ -111,9 +111,9 @@
           </div>
         </div>
 
-        <!-- 2027 Goals & Race Dates -->
+        <!-- Goals -->
         <div class="settings-section">
-          <h3 class="settings-section-title">2027 Goals &amp; Race Dates</h3>
+          <h3 class="settings-section-title">Movement &amp; Running Goals</h3>
           <div class="form-grid">
             <div class="form-row-2">
               <label class="field">
@@ -126,27 +126,11 @@
               </label>
             </div>
 
-            <div class="form-row-2">
-              <label class="field">
-                <span class="field-label">Race 1 Name</span>
-                <input type="text" id="cfgRace1Name" class="input" value="${escapeHtml(race1.name)}" />
-              </label>
-              <label class="field">
-                <span class="field-label">Race 1 Date</span>
-                <input type="date" id="cfgRace1Date" class="input" value="${escapeHtml(race1.date)}" />
-              </label>
-            </div>
-
-            <div class="form-row-2">
-              <label class="field">
-                <span class="field-label">Race 2 Name</span>
-                <input type="text" id="cfgRace2Name" class="input" value="${escapeHtml(race2.name)}" />
-              </label>
-              <label class="field">
-                <span class="field-label">Race 2 Date</span>
-                <input type="date" id="cfgRace2Date" class="input" value="${escapeHtml(race2.date)}" />
-              </label>
-            </div>
+            <label class="field">
+              <span class="field-label">Annual Running Mileage Goal (mi)</span>
+              <input type="number" id="cfgAnnualRunGoal" class="input" min="50" max="5000" step="10" value="${Number(s.annualRunGoalMiles || 500)}" />
+              <span class="field-hint">Used for the progress bar on the Running dashboard.</span>
+            </label>
           </div>
         </div>
 
@@ -224,16 +208,7 @@
         herLabel: (document.getElementById('cfgHerLabel')?.value || 'Her').trim() || 'Her',
         dailyGoalMinutes: Math.max(5, Number(document.getElementById('cfgDailyGoal')?.value) || 30),
         gymDurationCredit: Math.max(0, Number(document.getElementById('cfgGymCredit')?.value) || 45),
-        races: [
-          Object.assign({}, race1Prev, {
-            name: (document.getElementById('cfgRace1Name')?.value || race1Prev.name).trim(),
-            date: document.getElementById('cfgRace1Date')?.value || race1Prev.date,
-          }),
-          Object.assign({}, race2Prev, {
-            name: (document.getElementById('cfgRace2Name')?.value || race2Prev.name).trim(),
-            date: document.getElementById('cfgRace2Date')?.value || race2Prev.date,
-          }),
-        ],
+        annualRunGoalMiles: Math.max(50, Number(document.getElementById('cfgAnnualRunGoal')?.value) || 500),
       });
 
       App.State.settings = updated;

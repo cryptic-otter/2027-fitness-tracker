@@ -407,10 +407,16 @@
           </label>
         </div>
 
-        <label class="field">
-          <span class="field-label">Notes (optional)</span>
-          <input type="text" id="cNotes" class="input" placeholder="Route, weather, race pace miles..." />
-        </label>
+        <div class="form-row-2">
+          <label class="field">
+            <span class="field-label">Elevation Gain (ft, optional)</span>
+            <input type="number" id="cElevation" class="input" inputmode="numeric" step="1" min="0" placeholder="e.g. 240" />
+          </label>
+          <label class="field">
+            <span class="field-label">Notes (optional)</span>
+            <input type="text" id="cNotes" class="input" placeholder="Route, weather, splits..." />
+          </label>
+        </div>
 
         <button type="submit" id="cSubmitBtn" class="btn btn-primary btn-block">Log Cardio Session</button>
       </form>
@@ -587,6 +593,7 @@
     setVal('cDuration', workout.durationMin || '');
     setVal('cDistance', workout.distanceMi || '');
     setVal('cPace', workout.pace || App.Parsers.formatPace(workout.durationMin, workout.distanceMi, workout.activity));
+    setVal('cElevation', workout.elevationFt || '');
     setVal('cNotes', workout.notes || '');
     applyCardioSourceUI('Watch');
   }
@@ -717,6 +724,7 @@
             durationMin: w.durationMin,
             distanceMi: w.distanceMi,
             pace: w.pace,
+            elevationFt: Number(w.elevationFt) || 0,
             source: 'Watch',
             notes: w.notes,
           };
@@ -777,7 +785,8 @@
       const distanceMi = Number(document.getElementById('cDistance')?.value) || 0;
       const pace =
         (document.getElementById('cPace')?.value || '').trim() ||
-        App.Parsers.formatPace(durationMin, distanceMi);
+        App.Parsers.formatPace(durationMin, distanceMi, activity);
+      const elevationFt = Math.max(0, Number(document.getElementById('cElevation')?.value) || 0);
       const notes = (document.getElementById('cNotes')?.value || '').trim();
 
       if (!durationMin || durationMin <= 0) {
@@ -792,6 +801,7 @@
         durationMin,
         distanceMi,
         pace,
+        elevationFt,
         source: uiState.cardioSource,
         notes,
       };

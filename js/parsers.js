@@ -247,6 +247,7 @@
 
     let totalMiles = 0;
     let totalDurationMs = 0;
+    let totalElevMeters = 0;
     let firstTimestamp = null;
 
     groups.forEach((pts) => {
@@ -254,6 +255,7 @@
 
       let prevLat = null;
       let prevLon = null;
+      let prevEle = null;
       let prevTimeMs = null;
       let segStartMs = null;
       let segEndMs = null;
@@ -261,6 +263,8 @@
       pts.forEach((pt) => {
         const lat = Number(pt.getAttribute('lat'));
         const lon = Number(pt.getAttribute('lon'));
+        const eleRaw = pt.querySelector('ele')?.textContent?.trim();
+        const ele = eleRaw !== undefined && eleRaw !== '' ? Number(eleRaw) : NaN;
         const timeStr = pt.querySelector('time')?.textContent?.trim() || '';
         const tMs = timeStr ? Date.parse(timeStr) : NaN;
 
@@ -276,6 +280,15 @@
           const isGlitch = dtSec !== null && dtSec > 0 && stepMi / (dtSec / 3600) > 65;
           if (!isGlitch && stepMi >= 0) {
             totalMiles += stepMi;
+          }
+        }
+
+        if (!isNaN(ele)) {
+          if (prevEle !== null && ele - prevEle > 1.5) {
+            totalElevMeters += ele - prevEle;
+            prevEle = ele;
+          } else if (prevEle === null || prevEle - ele > 1.5) {
+            prevEle = ele;
           }
         }
 
@@ -299,6 +312,7 @@
 
     const durationMin = Math.max(1, Math.round((totalDurationMs / 60000) * 10) / 10);
     const distanceMi = Math.round(totalMiles * 100) / 100;
+    const elevationFt = Math.round(totalElevMeters * 3.28084);
     const date = firstTimestamp
       ? formatDateLocal(new Date(firstTimestamp))
       : parseDateToISO(metaTime) || App.Storage.getTodayISO();
@@ -315,9 +329,10 @@
           durationMin,
           distanceMi,
           pace,
+          elevationFt,
           source: 'Watch',
           notes,
-          summaryLabel: `${date} • ${activity} • ${distanceMi} mi (${durationMin} min)`,
+          summaryLabel: `${date} • ${activity} • ${distanceMi} mi (${durationMin} min${elevationFt ? ', +' + elevationFt + ' ft' : ''})`,
         },
       ],
     };
@@ -481,6 +496,12 @@
       ['incline', 'decline']
     );
     const paceIdx = findColumnIndex(headers, [], ['avg pace', 'average pace', 'pace'], ['pace_info', 'pace_live']);
+    const elevIdx = findColumnIndex(
+      headers,
+      ['com.samsung.health.exercise.altitude_gain'],
+      ['altitude gain', 'elevation gain', 'elevation ft', 'total ascent', 'ascent', 'elevation'],
+      ['loss', 'min', 'max']
+    );
     const commentIdx = findColumnIndex(
       headers,
       ['com.samsung.health.exercise.comment'],
@@ -513,6 +534,15 @@
       const rawPace = paceIdx !== -1 ? String(cols[paceIdx] || '').trim() : '';
       const pace = rawPace || formatPace(durationMin, distanceMi, activity);
 
+      let elevationFt = 0;
+      if (elevIdx !== -1 && cols[elevIdx] !== undefined && String(cols[elevIdx]).trim() !== '') {
+        const rawElev = Number(String(cols[elevIdx]).replace(/,/g, ''));
+        if (!isNaN(rawElev) && rawElev > 0) {
+          const eh = String(headers[elevIdx] || '').toLowerCase();
+          elevationFt = eh.includes('ft') || eh.includes('feet') ? Math.round(rawElev) : Math.round(rawElev * 3.28084);
+        }
+      }
+
       const commentText = commentIdx !== -1 ? String(cols[commentIdx] || '').trim() : '';
       const titleText = titleIdx !== -1 ? String(cols[titleIdx] || '').trim() : '';
       let notes = commentText || titleText;
@@ -535,9 +565,10 @@
         durationMin,
         distanceMi,
         pace,
+        elevationFt,
         source: 'Watch',
         notes,
-        summaryLabel: `${date} • ${activity}${distLabel ? ' • ' + distLabel : ''} (${durationMin} min${pace ? ', ' + pace : ''})`,
+        summaryLabel: `${date} • ${activity}${distLabel ? ' • ' + distLabel : ''} (${durationMin} min${pace ? ', ' + pace : ''}${elevationFt ? ', +' + elevationFt + ' ft' : ''})`,
       });
     }
 

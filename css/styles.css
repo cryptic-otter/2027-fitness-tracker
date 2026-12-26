@@ -210,9 +210,9 @@ button {
 .desktop-nav-btn {
   border: none;
   background: transparent;
-  padding: 8px 18px;
+  padding: 8px 13px;
   border-radius: var(--radius-pill);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 600;
   color: var(--text-muted);
   transition: background 0.15s ease, color 0.15s ease;
@@ -1064,6 +1064,141 @@ button {
   margin-top: 12px;
 }
 
+/* Running Progress Graphics & Distance Buckets */
+.progress-graphics-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.progress-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.progress-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.progress-card-title {
+  font-size: 0.82rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.progress-card-big {
+  font-size: 1.35rem;
+  font-weight: 850;
+}
+
+.bucket-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.bucket-row {
+  display: grid;
+  grid-template-columns: 76px 1fr 72px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+
+.bucket-label {
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+.bucket-track {
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.bucket-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--race), #fb923c);
+}
+
+.bucket-count {
+  text-align: right;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.chart-wrap-tall {
+  position: relative;
+  width: 100%;
+  height: 290px;
+}
+
+/* Sport-specific heatmap color palettes */
+.hm-theme-run .hm-cell[data-level="1"] { background: #fed7aa; }
+.hm-theme-run .hm-cell[data-level="2"] { background: #fb923c; }
+.hm-theme-run .hm-cell[data-level="3"] { background: #ea580c; }
+.hm-theme-run .hm-cell[data-level="partial"] { background: #ffedd5; }
+
+.hm-theme-swim .hm-cell[data-level="1"] { background: #bae6fd; }
+.hm-theme-swim .hm-cell[data-level="2"] { background: #38bdf8; }
+.hm-theme-swim .hm-cell[data-level="3"] { background: #0284c7; }
+.hm-theme-swim .hm-cell[data-level="partial"] { background: #e0f2fe; }
+
+.hm-theme-lift .hm-cell[data-level="1"] { background: #c7d2fe; }
+.hm-theme-lift .hm-cell[data-level="2"] { background: #818cf8; }
+.hm-theme-lift .hm-cell[data-level="3"] { background: #4f46e5; }
+.hm-theme-lift .hm-cell[data-level="partial"] { background: #e0e7ff; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hm-theme-run .hm-cell[data-level="1"] { background: #9a3412; }
+  :root:not([data-theme="light"]) .hm-theme-run .hm-cell[data-level="2"] { background: #ea580c; }
+  :root:not([data-theme="light"]) .hm-theme-run .hm-cell[data-level="3"] { background: #fb923c; }
+
+  :root:not([data-theme="light"]) .hm-theme-swim .hm-cell[data-level="1"] { background: #075985; }
+  :root:not([data-theme="light"]) .hm-theme-swim .hm-cell[data-level="2"] { background: #0284c7; }
+  :root:not([data-theme="light"]) .hm-theme-swim .hm-cell[data-level="3"] { background: #38bdf8; }
+
+  :root:not([data-theme="light"]) .hm-theme-lift .hm-cell[data-level="1"] { background: #3730a3; }
+  :root:not([data-theme="light"]) .hm-theme-lift .hm-cell[data-level="2"] { background: #6366f1; }
+  :root:not([data-theme="light"]) .hm-theme-lift .hm-cell[data-level="3"] { background: #a5b4fc; }
+}
+
+:root[data-theme="dark"] .hm-theme-run .hm-cell[data-level="1"] { background: #9a3412; }
+:root[data-theme="dark"] .hm-theme-run .hm-cell[data-level="2"] { background: #ea580c; }
+:root[data-theme="dark"] .hm-theme-run .hm-cell[data-level="3"] { background: #fb923c; }
+
+:root[data-theme="dark"] .hm-theme-swim .hm-cell[data-level="1"] { background: #075985; }
+:root[data-theme="dark"] .hm-theme-swim .hm-cell[data-level="2"] { background: #0284c7; }
+:root[data-theme="dark"] .hm-theme-swim .hm-cell[data-level="3"] { background: #38bdf8; }
+
+:root[data-theme="dark"] .hm-theme-lift .hm-cell[data-level="1"] { background: #3730a3; }
+:root[data-theme="dark"] .hm-theme-lift .hm-cell[data-level="2"] { background: #6366f1; }
+:root[data-theme="dark"] .hm-theme-lift .hm-cell[data-level="3"] { background: #a5b4fc; }
+
+@media (min-width: 960px) {
+  .brand-subtitle {
+    display: block;
+  }
+}
+
+@media (min-width: 720px) {
+  .progress-graphics-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 /* Chart Container */
 .chart-wrap {
   position: relative;
@@ -1082,8 +1217,8 @@ button {
   background: var(--bg-elevated);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding: 6px 8px env(safe-area-inset-bottom);
+  grid-template-columns: repeat(4, 1fr);
+  padding: 6px 6px env(safe-area-inset-bottom);
 }
 
 .mobile-nav-btn {
@@ -1282,10 +1417,6 @@ button {
 
 /* Desktop Breakpoint */
 @media (min-width: 720px) {
-  .brand-subtitle {
-    display: block;
-  }
-
   .desktop-nav {
     display: flex;
   }

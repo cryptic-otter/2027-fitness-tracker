@@ -1,13 +1,16 @@
 /**
- * Main application bootstrap, navigation, state management, and toasts.
+ * Main application bootstrap, 4-tab navigation (Home, Running, Swimming, Lifting),
+ * state management, and toasts.
  */
 (function (global) {
   'use strict';
 
   const App = (global.FitnessApp = global.FitnessApp || {});
 
+  const VIEWS = ['home', 'running', 'swimming', 'lifting'];
+
   const state = {
-    view: 'log',
+    view: 'home',
     logTab: 'weights',
     settings: null,
     data: { weights: [], cardio: [], supplemental: [] },
@@ -68,16 +71,19 @@
   }
 
   function setView(viewName) {
-    state.view = viewName;
-    document.getElementById('view-log')?.classList.toggle('hidden', viewName !== 'log');
-    document.getElementById('view-dashboard')?.classList.toggle('hidden', viewName !== 'dashboard');
+    const target = VIEWS.includes(viewName) ? viewName : 'home';
+    state.view = target;
 
-    document.querySelectorAll('[data-view]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.getAttribute('data-view') === viewName);
+    VIEWS.forEach((v) => {
+      document.getElementById(`view-${v}`)?.classList.toggle('hidden', v !== target);
     });
 
-    if (viewName === 'dashboard' && App.Dashboard && typeof App.Dashboard.render === 'function') {
-      App.Dashboard.render(state.data, state.settings);
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-view') === target);
+    });
+
+    if (App.Dashboard && typeof App.Dashboard.renderView === 'function') {
+      App.Dashboard.renderView(target, state.data, state.settings);
     }
   }
 
@@ -135,8 +141,8 @@
     if (App.Logging && typeof App.Logging.render === 'function') {
       App.Logging.render(state.data, state.settings);
     }
-    if (state.view === 'dashboard' && App.Dashboard && typeof App.Dashboard.render === 'function') {
-      App.Dashboard.render(state.data, state.settings);
+    if (App.Dashboard && typeof App.Dashboard.renderView === 'function') {
+      App.Dashboard.renderView(state.view, state.data, state.settings);
     }
   }
 
@@ -150,7 +156,6 @@
     });
 
     document.getElementById('openSettingsBtn')?.addEventListener('click', openSettings);
-    document.getElementById('mobileSettingsBtn')?.addEventListener('click', openSettings);
     document.getElementById('bannerSettingsBtn')?.addEventListener('click', openSettings);
     document.getElementById('closeSettingsBtn')?.addEventListener('click', closeSettings);
 

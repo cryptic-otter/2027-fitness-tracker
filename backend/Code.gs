@@ -20,7 +20,7 @@ const TAB_CONFIG = {
     headers: ['Date', 'Person', 'Exercise', 'Weight', 'Sets', 'Reps', 'Notes'],
   },
   Cardio: {
-    headers: ['Date', 'Person', 'Activity', 'Duration_Min', 'Distance_Mi', 'Pace', 'Source', 'Notes'],
+    headers: ['Date', 'Person', 'Activity', 'Duration_Min', 'Distance_Mi', 'Pace', 'Source', 'Notes', 'Elevation_Ft'],
   },
   Supplemental: {
     headers: ['Date', 'Person', 'Activity', 'Duration_Min', 'Notes'],
@@ -257,6 +257,7 @@ function mapCardioRow_(r, tz) {
     pace: String(r[5] || '').trim(),
     source: String(r[6] || 'Manual').trim(),
     notes: String(r[7] || '').trim(),
+    elevationFt: toNum_(r[8]),
   };
 }
 
@@ -293,6 +294,7 @@ function buildRowForTab_(tab, entry) {
       String(entry.pace || '').trim(),
       String(entry.source || 'Manual').trim(),
       String(entry.notes || '').trim(),
+      toNum_(entry.elevationFt),
     ];
   }
 

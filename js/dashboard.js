@@ -1,8 +1,10 @@
 /**
- * 2027 Reflection Dashboard:
- * 1. 30-Minute Daily Movement Tracker (GitHub-style 2027 Heatmap, Her/Me/Together, Streaks)
- * 2. 2027 Race Prep Block (Live Countdowns + Monthly Running Mileage Bar Chart)
- * 3. Strength Trends (Interactive Chart.js Line Chart with Exercise & Metric selectors)
+ * Modular 4-Tab Dashboard Renderer:
+ * - Home: All-activity 30-Minute Daily Movement Heatmap
+ * - Running: Running Heatmap, Progress Graphics, Monthly Distance & Frequency,
+ *            Pace vs. Distance Scatterplot, Elevation Analysis, Running Cardio Tracker
+ * - Swimming: Swimming Heatmap + Swimming Cardio Tracker
+ * - Lifting: Lifting Heatmap + Strength Trends
  */
 (function (global) {
   'use strict';
@@ -10,41 +12,55 @@
   const App = (global.FitnessApp = global.FitnessApp || {});
 
   const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const YEAR_PALETTE = ['#f97316', '#0ea5e9', '#10b981', '#8b5cf6', '#ec4899', '#eab308'];
 
   const dashState = {
-    heatmapFilter: 'Me', // 'Her' | 'Me' | 'Together'
-    heatmapYear: 2027,
-    selectedDate: null,
-    mileageFilter: 'Me', // 'Me' | 'Her' | 'All'
-    cardioPerson: 'All', // 'Me' | 'Her' | 'All'
-    cardioActivity: 'ALL', // 'ALL' | activity name
-    cardioYear: 'ALL', // 'ALL' | '2027' | '2026' | ...
-    cardioMetric: 'distance', // 'distance' | 'duration' | 'sessions'
-    cardioSearch: '',
-    cardioLimit: 25,
+    // Home (All Activity)
+    homeFilter: 'Me', // 'Her' | 'Me' | 'Together'
+    homeYear: 2027,
+    homeSelectedDate: null,
+
+    // Running Tab
+    runPerson: 'All', // 'Me' | 'Her' | 'All'
+    runPeriod: 'ALL', // 'ALL' | '2027' | '2026' | ...
+    runHeatmapYear: null,
+    runHeatmapSelectedDate: null,
+    runElevMode: 'monthly', // 'monthly' | 'scatter'
+    runTrackerMetric: 'distance', // 'distance' | 'duration' | 'sessions'
+    runTrackerSearch: '',
+    runTrackerLimit: 25,
+
+    // Swimming Tab
+    swimPerson: 'All', // 'Me' | 'Her' | 'All'
+    swimHeatmapYear: null,
+    swimHeatmapSelectedDate: null,
+    swimTrackerYear: 'ALL',
+    swimTrackerMetric: 'distance',
+    swimTrackerSearch: '',
+    swimTrackerLimit: 25,
+
+    // Lifting Tab
+    liftHeatmapFilter: 'Me', // 'Her' | 'Me' | 'Together'
+    liftHeatmapYear: null,
+    liftHeatmapSelectedDate: null,
     strengthPerson: 'Me',
     strengthExercise: '',
     strengthMetric: 'weight', // 'weight' | 'e1rm' | 'volume'
+
     charts: {
-      mileage: null,
-      cardio: null,
+      runCumulative: null,
+      runMonthlyFreq: null,
+      runScatter: null,
+      runElevation: null,
+      runTracker: null,
+      swimTracker: null,
       strength: null,
     },
   };
 
-  function getAvailableYears(data) {
-    const years = new Set([2027, 2026]);
-    const collect = (arr) => {
-      (arr || []).forEach((row) => {
-        const y = Number(String(row.date || '').slice(0, 4));
-        if (y >= 2000 && y <= 2100) years.add(y);
-      });
-    };
-    collect(data.weights);
-    collect(data.cardio);
-    collect(data.supplemental);
-    return Array.from(years).sort((a, b) => b - a);
-  }
+  /* ==========================================================================
+     Shared Utilities
+     ========================================================================== */
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -79,6 +95,17 @@
     });
   }
 
+  function formatPaceMinSec(paceMinPerMi) {
+    if (!isFinite(paceMinPerMi) || paceMinPerMi <= 0) return '—';
+    let m = Math.floor(paceMinPerMi);
+    let s = Math.round((paceMinPerMi - m) * 60);
+    if (s === 60) {
+      m += 1;
+      s = 0;
+    }
+    return `${m}:${pad2(s)} /mi`;
+  }
+
   function isDarkMode() {
     const attr = document.documentElement.getAttribute('data-theme');
     if (attr === 'dark') return true;
@@ -91,7 +118,7 @@
     return {
       text: dark ? '#cbd5e1' : '#475569',
       grid: dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)',
-      tooltipBg: dark ? '#0f172a' : '#0f172a',
+      tooltipBg: '#0f172a',
     };
   }
 
@@ -102,71 +129,30 @@
     }
   }
 
-  /* ==========================================================================
-     1. 30-MINUTE DAILY MOVEMENT TRACKER & HEATMAP
-     ========================================================================== */
+  function isRunActivity(activity) {
+    return String(activity || '').toLowerCase().includes('run');
+  }
 
-  function buildPersonLedgers(data, settings, year) {
-    const prefix = `${year}-`;
-    const gymCredit = Number(settings.gymDurationCredit ?? 45);
-    const ledgers = { Me: {}, Her: {} };
+  function isSwimActivity(activity) {
+    return String(activity || '').toLowerCase().includes('swim');
+  }
 
-    function ensureDay(person, date) {
-      if (!ledgers[person][date]) {
-        ledgers[person][date] = { minutes: 0, items: [] };
-      }
-      return ledgers[person][date];
-    }
-
-    // Cardio entries
-    (data.cardio || []).forEach((c) => {
-      if (!c.date || !c.date.startsWith(prefix)) return;
-      const person = c.person === 'Her' ? 'Her' : 'Me';
-      const mins = Number(c.durationMin) || 0;
-      if (mins <= 0) return;
-      const day = ensureDay(person, c.date);
-      day.minutes += mins;
-      const distStr = c.distanceMi ? `, ${c.distanceMi} mi` : '';
-      day.items.push(`${c.activity || 'Cardio'} (${mins}m${distStr})`);
+  function getYearsFromRows(rows, fallbackYears) {
+    const set = new Set(fallbackYears || [2027]);
+    (rows || []).forEach((r) => {
+      const y = Number(String(r.date || '').slice(0, 4));
+      if (y >= 2000 && y <= 2100) set.add(y);
     });
+    return Array.from(set).sort((a, b) => b - a);
+  }
 
-    // Supplemental entries (Both credits both Me and Her)
-    (data.supplemental || []).forEach((s) => {
-      if (!s.date || !s.date.startsWith(prefix)) return;
-      const mins = Number(s.durationMin) || 0;
-      if (mins <= 0) return;
-      const targets = s.person === 'Both' ? ['Me', 'Her'] : [s.person === 'Her' ? 'Her' : 'Me'];
-      targets.forEach((p) => {
-        const day = ensureDay(p, s.date);
-        day.minutes += mins;
-        const sharedTag = s.person === 'Both' ? ' • Shared' : '';
-        day.items.push(`${s.activity || 'Supplemental'} (${mins}m${sharedTag})`);
-      });
+  function getLatestDataYear(rows, fallback) {
+    let best = 0;
+    (rows || []).forEach((r) => {
+      const y = Number(String(r.date || '').slice(0, 4));
+      if (y > best && y <= 2100) best = y;
     });
-
-    // Weights entries: group by (person, date) so 1 gym session adds gymCredit once
-    const gymDays = { Me: {}, Her: {} };
-    (data.weights || []).forEach((w) => {
-      if (!w.date || !w.date.startsWith(prefix)) return;
-      const person = w.person === 'Her' ? 'Her' : 'Me';
-      if (!gymDays[person][w.date]) gymDays[person][w.date] = [];
-      if (w.exercise && !gymDays[person][w.date].includes(w.exercise)) {
-        gymDays[person][w.date].push(w.exercise);
-      }
-    });
-
-    ['Me', 'Her'].forEach((person) => {
-      Object.keys(gymDays[person]).forEach((date) => {
-        const lifts = gymDays[person][date];
-        const day = ensureDay(person, date);
-        if (gymCredit > 0) {
-          day.minutes += gymCredit;
-        }
-        day.items.push(`Gym Weights: ${lifts.slice(0, 3).join(', ')}${lifts.length > 3 ? ' +' + (lifts.length - 3) : ''} (${gymCredit}m credit)`);
-      });
-    });
-
-    return ledgers;
+    return best || fallback || 2027;
   }
 
   function getYearDays(year) {
@@ -179,51 +165,227 @@
     return days;
   }
 
-  function evaluateMovementYear(data, settings, year, filter) {
+  function computeStreaks(allDays, isHitFn, latestLoggedDate, year) {
+    let longest = 0;
+    let running = 0;
+    allDays.forEach((iso) => {
+      if (isHitFn(iso)) {
+        running += 1;
+        if (running > longest) longest = running;
+      } else {
+        running = 0;
+      }
+    });
+
+    const todayISO = App.Storage.getTodayISO();
+    const todayInYear = todayISO.startsWith(`${year}-`) ? todayISO : null;
+    let anchorISO = todayInYear || latestLoggedDate;
+    if (todayInYear && latestLoggedDate && latestLoggedDate > todayInYear) {
+      anchorISO = latestLoggedDate;
+    }
+
+    let current = 0;
+    let anchorLabel = 'No streak yet';
+    if (anchorISO) {
+      let idx = allDays.indexOf(anchorISO);
+      if (idx > 0 && !isHitFn(allDays[idx]) && allDays[idx] === todayInYear && isHitFn(allDays[idx - 1])) {
+        idx -= 1;
+      }
+      if (idx >= 0 && isHitFn(allDays[idx])) {
+        anchorLabel = `Through ${formatNiceDate(allDays[idx]).replace(/,\s*\d{4}$/, '')}`;
+        while (idx >= 0 && isHitFn(allDays[idx])) {
+          current += 1;
+          idx -= 1;
+        }
+      }
+    }
+    return { current, longest, anchorLabel };
+  }
+
+  function buildHeatmapGridHTML(year, allDays, getCellMeta, activeDate, gridId) {
+    const jan1 = new Date(year, 0, 1);
+    const startPad = jan1.getDay();
+    const cells = [];
+    for (let p = 0; p < startPad; p++) cells.push({ pad: true });
+    allDays.forEach((iso) => cells.push({ pad: false, iso, meta: getCellMeta(iso) }));
+
+    const totalWeeks = Math.ceil(cells.length / 7);
+    const monthLabels = new Array(totalWeeks).fill('');
+    let lastMonthSeen = -1;
+    for (let w = 0; w < totalWeeks; w++) {
+      for (let d = 0; d < 7; d++) {
+        const cell = cells[w * 7 + d];
+        if (cell && !cell.pad) {
+          const mIdx = Number(cell.iso.slice(5, 7)) - 1;
+          if (mIdx !== lastMonthSeen) {
+            monthLabels[w] = MONTH_NAMES[mIdx];
+            lastMonthSeen = mIdx;
+          }
+          break;
+        }
+      }
+    }
+
+    return `
+      <div class="heatmap-scroll">
+        <div class="heatmap-months" style="grid-template-columns: 28px repeat(${totalWeeks}, 13px);">
+          <span></span>
+          ${monthLabels.map((m) => `<span>${m}</span>`).join('')}
+        </div>
+        <div class="heatmap-body">
+          <div class="heatmap-days" aria-hidden="true">
+            <span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span>
+          </div>
+          <div class="heatmap-grid" id="${gridId}">
+            ${cells
+              .map((cell) => {
+                if (cell.pad) return '<span class="hm-cell is-empty-pad" aria-hidden="true"></span>';
+                const sel = cell.iso === activeDate ? ' is-selected' : '';
+                return `<button type="button" class="hm-cell${sel}" data-date="${cell.iso}" data-level="${cell.meta.level}" title="${escapeHtml(cell.meta.title)}" aria-label="${escapeHtml(cell.meta.title)}"></button>`;
+              })
+              .join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================================
+     1. HOME TAB: ALL-ACTIVITY 30-MINUTE DAILY MOVEMENT HEATMAP
+     ========================================================================== */
+
+  function buildAllActivityLedgers(data, settings, year) {
+    const prefix = `${year}-`;
+    const gymCredit = Number(settings.gymDurationCredit ?? 45);
+    const ledgers = { Me: {}, Her: {} };
+
+    function ensure(person, date) {
+      if (!ledgers[person][date]) ledgers[person][date] = { minutes: 0, items: [] };
+      return ledgers[person][date];
+    }
+
+    (data.cardio || []).forEach((c) => {
+      if (!c.date || !c.date.startsWith(prefix)) return;
+      const person = c.person === 'Her' ? 'Her' : 'Me';
+      const mins = Number(c.durationMin) || 0;
+      if (mins <= 0) return;
+      const day = ensure(person, c.date);
+      day.minutes += mins;
+      const distStr = c.distanceMi ? `, ${c.distanceMi} mi` : '';
+      day.items.push(`${c.activity || 'Cardio'} (${mins}m${distStr})`);
+    });
+
+    (data.supplemental || []).forEach((s) => {
+      if (!s.date || !s.date.startsWith(prefix)) return;
+      const mins = Number(s.durationMin) || 0;
+      if (mins <= 0) return;
+      const targets = s.person === 'Both' ? ['Me', 'Her'] : [s.person === 'Her' ? 'Her' : 'Me'];
+      targets.forEach((p) => {
+        const day = ensure(p, s.date);
+        day.minutes += mins;
+        day.items.push(`${s.activity || 'Supplemental'} (${mins}m${s.person === 'Both' ? ' • Shared' : ''})`);
+      });
+    });
+
+    const gymDays = { Me: {}, Her: {} };
+    (data.weights || []).forEach((w) => {
+      if (!w.date || !w.date.startsWith(prefix)) return;
+      const person = w.person === 'Her' ? 'Her' : 'Me';
+      if (!gymDays[person][w.date]) gymDays[person][w.date] = [];
+      if (w.exercise && !gymDays[person][w.date].includes(w.exercise)) gymDays[person][w.date].push(w.exercise);
+    });
+
+    ['Me', 'Her'].forEach((person) => {
+      Object.keys(gymDays[person]).forEach((date) => {
+        const lifts = gymDays[person][date];
+        const day = ensure(person, date);
+        if (gymCredit > 0) day.minutes += gymCredit;
+        day.items.push(`Gym Weights: ${lifts.slice(0, 3).join(', ')}${lifts.length > 3 ? ' +' + (lifts.length - 3) : ''} (${gymCredit}m credit)`);
+      });
+    });
+
+    return ledgers;
+  }
+
+  function renderHomeDayDetail(rec, filter, settings, goal) {
+    if (!rec) return '<div class="field-hint">Tap any square to inspect that day\'s activity.</div>';
+    const meLabel = App.Storage.formatPersonLabel('Me', settings);
+    const herLabel = App.Storage.formatPersonLabel('Her', settings);
+    const statusBadge = rec.hit
+      ? `<span class="badge badge-accent">✓ ${goal}-Min Goal Hit</span>`
+      : rec.minutes > 0
+      ? `<span class="badge badge-race">Partial Movement</span>`
+      : `<span class="badge">Rest Day</span>`;
+
+    if (filter === 'Together') {
+      const meList = rec.meItems.length ? rec.meItems.map((i) => `<li>${escapeHtml(i)}</li>`).join('') : '<li class="field-hint">No movement logged</li>';
+      const herList = rec.herItems.length ? rec.herItems.map((i) => `<li>${escapeHtml(i)}</li>`).join('') : '<li class="field-hint">No movement logged</li>';
+      return `
+        <div class="day-detail-top"><strong>${escapeHtml(formatNiceDate(rec.iso))}</strong>${statusBadge}</div>
+        <div class="day-detail-cols">
+          <div><div class="day-detail-person">${escapeHtml(meLabel)}: <strong>${rec.meMinutes} min</strong> ${rec.meMinutes >= goal ? '✓' : ''}</div><ul class="day-detail-list">${meList}</ul></div>
+          <div><div class="day-detail-person">${escapeHtml(herLabel)}: <strong>${rec.herMinutes} min</strong> ${rec.herMinutes >= goal ? '✓' : ''}</div><ul class="day-detail-list">${herList}</ul></div>
+        </div>
+      `;
+    }
+
+    const items = filter === 'Her' ? rec.herItems : rec.meItems;
+    const mins = filter === 'Her' ? rec.herMinutes : rec.meMinutes;
+    return `
+      <div class="day-detail-top"><strong>${escapeHtml(formatNiceDate(rec.iso))} — ${Math.round(mins * 10) / 10} min</strong>${statusBadge}</div>
+      ${items.length ? `<ul class="day-detail-list">${items.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>` : '<div class="field-hint" style="margin-top:4px;">No workouts logged on this day.</div>'}
+    `;
+  }
+
+  function renderHomeMovement(data, settings) {
+    const root = document.getElementById('homeMovementRoot');
+    if (!root) return;
+
+    const allRows = (data.weights || []).concat(data.cardio || [], data.supplemental || []);
+    const years = getYearsFromRows(allRows, [2027, 2026]);
+    if (!years.includes(dashState.homeYear)) dashState.homeYear = years[0];
+
+    const meLabel = App.Storage.formatPersonLabel('Me', settings);
+    const herLabel = App.Storage.formatPersonLabel('Her', settings);
     const goal = Number(settings.dailyGoalMinutes || 30);
-    const ledgers = buildPersonLedgers(data, settings, year);
-    const allDays = getYearDays(year);
+    const ledgers = buildAllActivityLedgers(data, settings, dashState.homeYear);
+    const allDays = getYearDays(dashState.homeYear);
 
     const dayRecords = {};
     let daysHit = 0;
     let totalMinutes = 0;
-    let longestStreak = 0;
-    let runningStreak = 0;
     let latestLoggedDate = null;
 
     allDays.forEach((iso) => {
       const meDay = ledgers.Me[iso] || { minutes: 0, items: [] };
       const herDay = ledgers.Her[iso] || { minutes: 0, items: [] };
-
       let minutes = 0;
       let hit = false;
       let level = '0';
 
-      if (filter === 'Me') {
+      if (dashState.homeFilter === 'Me') {
         minutes = meDay.minutes;
         hit = minutes >= goal;
-      } else if (filter === 'Her') {
+      } else if (dashState.homeFilter === 'Her') {
         minutes = herDay.minutes;
         hit = minutes >= goal;
       } else {
-        // Together: both Me and Her individually hit the daily movement goal
         hit = meDay.minutes >= goal && herDay.minutes >= goal;
-        minutes = hit ? Math.min(meDay.minutes, herDay.minutes) : Math.max(meDay.minutes, herDay.minutes) > 0 ? Math.min(goal - 1, Math.round((meDay.minutes + herDay.minutes) / 2)) : 0;
+        minutes = hit
+          ? Math.min(meDay.minutes, herDay.minutes)
+          : Math.max(meDay.minutes, herDay.minutes) > 0
+          ? Math.min(goal - 1, Math.round((meDay.minutes + herDay.minutes) / 2))
+          : 0;
       }
 
       if (hit) {
         daysHit += 1;
-        runningStreak += 1;
-        if (runningStreak > longestStreak) longestStreak = runningStreak;
-        if (minutes >= goal + 60) level = '3';
-        else if (minutes >= goal + 30) level = '2';
-        else level = '1';
-      } else {
-        runningStreak = 0;
-        if (minutes > 0) level = 'partial';
+        level = minutes >= goal + 60 ? '3' : minutes >= goal + 30 ? '2' : '1';
+      } else if (minutes > 0) {
+        level = 'partial';
       }
 
-      if (filter === 'Together') {
+      if (dashState.homeFilter === 'Together') {
         totalMinutes += meDay.minutes + herDay.minutes;
         if (meDay.minutes > 0 || herDay.minutes > 0) latestLoggedDate = iso;
       } else {
@@ -243,439 +405,1365 @@
       };
     });
 
-    // Current streak: anchored to today if inside selected year and >= latestLoggedDate,
-    // otherwise anchored to latestLoggedDate so Demo Mode / 2027 previews show active streak cleanly.
-    const todayISO = App.Storage.getTodayISO();
-    const todayInYear = todayISO.startsWith(`${year}-`) ? todayISO : null;
-    let anchorISO = todayInYear || latestLoggedDate;
-    if (todayInYear && latestLoggedDate && latestLoggedDate > todayInYear) {
-      anchorISO = latestLoggedDate;
-    }
-
-    let currentStreak = 0;
-    let streakAnchorLabel = 'No streak yet';
-    if (anchorISO && dayRecords[anchorISO]) {
-      let idx = allDays.indexOf(anchorISO);
-      // Allow today to still be in progress if yesterday hit the goal
-      if (idx > 0 && !dayRecords[allDays[idx]].hit && allDays[idx] === todayInYear && dayRecords[allDays[idx - 1]].hit) {
-        idx -= 1;
-      }
-      if (idx >= 0 && dayRecords[allDays[idx]].hit) {
-        streakAnchorLabel = `Through ${formatNiceDate(allDays[idx]).replace(/,\s*\d{4}$/, '')}`;
-        while (idx >= 0 && dayRecords[allDays[idx]].hit) {
-          currentStreak += 1;
-          idx -= 1;
-        }
-      }
-    }
-
-    return {
-      year,
-      totalDays: allDays.length,
-      allDays,
-      dayRecords,
-      daysHit,
-      totalHours: Math.round((totalMinutes / 60) * 10) / 10,
-      currentStreak,
-      longestStreak,
-      streakAnchorLabel,
-      latestLoggedDate,
-      goal,
-    };
-  }
-
-  function renderDayDetailHTML(rec, filter, settings, goal) {
-    if (!rec) {
-      return '<div class="field-hint">Tap or click any square on the calendar to inspect that day\'s workouts.</div>';
-    }
-    const meLabel = App.Storage.formatPersonLabel('Me', settings);
-    const herLabel = App.Storage.formatPersonLabel('Her', settings);
-    const statusBadge = rec.hit
-      ? `<span class="badge badge-accent">✓ ${goal}-Min Goal Hit</span>`
-      : rec.minutes > 0
-      ? `<span class="badge badge-race">Partial Movement</span>`
-      : `<span class="badge">Rest Day</span>`;
-
-    if (filter === 'Together') {
-      const meList = rec.meItems.length ? rec.meItems.map((i) => `<li>${escapeHtml(i)}</li>`).join('') : '<li class="field-hint">No movement logged</li>';
-      const herList = rec.herItems.length ? rec.herItems.map((i) => `<li>${escapeHtml(i)}</li>`).join('') : '<li class="field-hint">No movement logged</li>';
-      return `
-        <div class="day-detail-top">
-          <strong>${escapeHtml(formatNiceDate(rec.iso))}</strong>
-          ${statusBadge}
-        </div>
-        <div class="day-detail-cols">
-          <div>
-            <div class="day-detail-person">${escapeHtml(meLabel)}: <strong>${rec.meMinutes} min</strong> ${rec.meMinutes >= goal ? '✓' : ''}</div>
-            <ul class="day-detail-list">${meList}</ul>
-          </div>
-          <div>
-            <div class="day-detail-person">${escapeHtml(herLabel)}: <strong>${rec.herMinutes} min</strong> ${rec.herMinutes >= goal ? '✓' : ''}</div>
-            <ul class="day-detail-list">${herList}</ul>
-          </div>
-        </div>
-      `;
-    }
-
-    const items = filter === 'Her' ? rec.herItems : rec.meItems;
-    const mins = filter === 'Her' ? rec.herMinutes : rec.meMinutes;
-    const listHtml = items.length
-      ? `<ul class="day-detail-list">${items.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`
-      : '<div class="field-hint" style="margin-top:4px;">No workouts logged on this day.</div>';
-
-    return `
-      <div class="day-detail-top">
-        <strong>${escapeHtml(formatNiceDate(rec.iso))} — ${mins} min</strong>
-        ${statusBadge}
-      </div>
-      ${listHtml}
-    `;
-  }
-
-  function renderMovementSection(data, settings) {
-    const root = document.getElementById('dashboardMovementRoot');
-    if (!root) return;
-
-    const meLabel = App.Storage.formatPersonLabel('Me', settings);
-    const herLabel = App.Storage.formatPersonLabel('Her', settings);
-    const stats = evaluateMovementYear(data, settings, dashState.heatmapYear, dashState.heatmapFilter);
-    const pct = Math.round((stats.daysHit / stats.totalDays) * 100);
-
-    // Build 53-week grid starting on Sunday of week containing Jan 1
-    const jan1 = new Date(stats.year, 0, 1);
-    const startPad = jan1.getDay(); // 0=Sun..6=Sat
-    const cells = [];
-    for (let p = 0; p < startPad; p++) {
-      cells.push({ pad: true });
-    }
-    stats.allDays.forEach((iso) => {
-      cells.push({ pad: false, rec: stats.dayRecords[iso] });
-    });
-
-    const totalWeeks = Math.ceil(cells.length / 7);
-    const monthLabels = new Array(totalWeeks).fill('');
-    let lastMonthSeen = -1;
-    for (let w = 0; w < totalWeeks; w++) {
-      for (let d = 0; d < 7; d++) {
-        const cell = cells[w * 7 + d];
-        if (cell && !cell.pad) {
-          const mIdx = Number(cell.rec.iso.slice(5, 7)) - 1;
-          if (mIdx !== lastMonthSeen) {
-            monthLabels[w] = MONTH_NAMES[mIdx];
-            lastMonthSeen = mIdx;
-          }
-          break;
-        }
-      }
-    }
-
+    const streaks = computeStreaks(allDays, (iso) => dayRecords[iso].hit, latestLoggedDate, dashState.homeYear);
+    const pct = Math.round((daysHit / allDays.length) * 100);
     const activeDate =
-      (dashState.selectedDate && stats.dayRecords[dashState.selectedDate] && dashState.selectedDate) ||
-      stats.latestLoggedDate ||
-      stats.allDays[0];
-    dashState.selectedDate = activeDate;
+      (dashState.homeSelectedDate && dayRecords[dashState.homeSelectedDate] && dashState.homeSelectedDate) ||
+      latestLoggedDate ||
+      allDays[0];
+    dashState.homeSelectedDate = activeDate;
+
+    const gridHtml = buildHeatmapGridHTML(
+      dashState.homeYear,
+      allDays,
+      (iso) => {
+        const r = dayRecords[iso];
+        const title =
+          dashState.homeFilter === 'Together'
+            ? `${iso}: ${meLabel} ${Math.round(r.meMinutes)}m / ${herLabel} ${Math.round(r.herMinutes)}m`
+            : `${iso}: ${Math.round(r.minutes)} min`;
+        return { level: r.level, title };
+      },
+      activeDate,
+      'homeHeatmapGrid'
+    );
 
     root.innerHTML = `
       <div class="card-header">
         <div>
-          <h2 class="card-title">${stats.goal}-Minute Daily Movement (${stats.year})</h2>
+          <h2 class="card-title">${goal}-Minute Daily Movement (${dashState.homeYear})</h2>
           <p class="card-subtitle">
-            ${dashState.heatmapFilter === 'Together'
-              ? `Days where both ${escapeHtml(meLabel)} &amp; ${escapeHtml(herLabel)} hit ≥ ${stats.goal} min.`
-              : `Combined Cardio + Weights (${settings.gymDurationCredit ?? 45}m credit) + Supplemental.`}
+            ${dashState.homeFilter === 'Together'
+              ? `Days where both ${escapeHtml(meLabel)} &amp; ${escapeHtml(herLabel)} hit ≥ ${goal} min across all activities.`
+              : `All activity combined: Cardio + Weights (${settings.gymDurationCredit ?? 45}m credit) + Supplemental.`}
           </p>
         </div>
-
         <div class="dash-controls-row">
           <div class="segmented is-compact" role="group" aria-label="Movement Person Filter">
-            <button type="button" class="segmented-btn ${dashState.heatmapFilter === 'Her' ? 'is-active' : ''}" data-hm-filter="Her">${escapeHtml(herLabel)}</button>
-            <button type="button" class="segmented-btn ${dashState.heatmapFilter === 'Me' ? 'is-active' : ''}" data-hm-filter="Me">${escapeHtml(meLabel)}</button>
-            <button type="button" class="segmented-btn ${dashState.heatmapFilter === 'Together' ? 'is-active' : ''}" data-hm-filter="Together">Together</button>
+            <button type="button" class="segmented-btn ${dashState.homeFilter === 'Her' ? 'is-active' : ''}" data-home-hm-filter="Her">${escapeHtml(herLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.homeFilter === 'Me' ? 'is-active' : ''}" data-home-hm-filter="Me">${escapeHtml(meLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.homeFilter === 'Together' ? 'is-active' : ''}" data-home-hm-filter="Together">Together</button>
           </div>
-          <select id="heatmapYearSelect" class="select year-select" aria-label="Year">
-            ${getAvailableYears(data)
-              .map((y) => `<option value="${y}" ${dashState.heatmapYear === y ? 'selected' : ''}>${y}</option>`)
-              .join('')}
+          <select id="homeYearSelect" class="select year-select" aria-label="Movement Year">
+            ${years.map((y) => `<option value="${y}" ${dashState.homeYear === y ? 'selected' : ''}>${y}</option>`).join('')}
           </select>
         </div>
       </div>
 
       <div class="stat-grid">
-        <div class="stat-tile stat-tile-wide">
-          <div class="stat-label">${stats.goal}-Min Days Hit</div>
-          <div class="stat-value">${stats.daysHit} <span class="stat-denom">/ ${stats.totalDays}</span></div>
+        <div class="stat-tile">
+          <div class="stat-label">${goal}-Min Days Hit</div>
+          <div class="stat-value">${daysHit} <span class="stat-denom">/ ${allDays.length}</span></div>
           <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-          <div class="stat-sub">${pct}% of ${stats.year} completed</div>
+          <div class="stat-sub">${pct}% of ${dashState.homeYear}</div>
         </div>
         <div class="stat-tile">
           <div class="stat-label">Current Streak</div>
-          <div class="stat-value">${stats.currentStreak} <span class="stat-denom">days</span></div>
-          <div class="stat-sub">${escapeHtml(stats.streakAnchorLabel)}</div>
+          <div class="stat-value">${streaks.current} <span class="stat-denom">days</span></div>
+          <div class="stat-sub">${escapeHtml(streaks.anchorLabel)}</div>
         </div>
         <div class="stat-tile">
           <div class="stat-label">Longest Streak</div>
-          <div class="stat-value">${stats.longestStreak} <span class="stat-denom">days</span></div>
-          <div class="stat-sub">Best run in ${stats.year}</div>
+          <div class="stat-value">${streaks.longest} <span class="stat-denom">days</span></div>
+          <div class="stat-sub">Best run in ${dashState.homeYear}</div>
         </div>
         <div class="stat-tile">
           <div class="stat-label">Total Active Time</div>
-          <div class="stat-value">${stats.totalHours} <span class="stat-denom">hrs</span></div>
-          <div class="stat-sub">${dashState.heatmapFilter === 'Together' ? 'Combined partner hours' : 'Logged in ' + stats.year}</div>
+          <div class="stat-value">${Math.round((totalMinutes / 60) * 10) / 10} <span class="stat-denom">hrs</span></div>
+          <div class="stat-sub">All movement in ${dashState.homeYear}</div>
         </div>
       </div>
 
       <div class="heatmap-wrap">
-        <div class="heatmap-scroll">
-          <div class="heatmap-months" style="grid-template-columns: 28px repeat(${totalWeeks}, 13px);">
-            <span></span>
-            ${monthLabels.map((m) => `<span>${m}</span>`).join('')}
-          </div>
-          <div class="heatmap-body">
-            <div class="heatmap-days" aria-hidden="true">
-              <span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span>
-            </div>
-            <div class="heatmap-grid" id="heatmapGrid">
-              ${cells
-                .map((cell) => {
-                  if (cell.pad) {
-                    return '<span class="hm-cell is-empty-pad" aria-hidden="true"></span>';
-                  }
-                  const r = cell.rec;
-                  const selectedCls = r.iso === activeDate ? ' is-selected' : '';
-                  const title =
-                    dashState.heatmapFilter === 'Together'
-                      ? `${r.iso}: ${meLabel} ${r.meMinutes}m / ${herLabel} ${r.herMinutes}m`
-                      : `${r.iso}: ${r.minutes} min`;
-                  return `<button type="button" class="hm-cell${selectedCls}" data-date="${r.iso}" data-level="${r.level}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"></button>`;
-                })
-                .join('')}
-            </div>
-          </div>
-        </div>
-
+        ${gridHtml}
         <div class="heatmap-legend">
           <span>Tap any square for workout details</span>
           <div class="legend-swatches">
-            <span>0m</span>
-            <span class="legend-box" style="background:var(--hm-0)"></span>
-            <span>&lt;${stats.goal}m</span>
-            <span class="legend-box" style="background:var(--hm-partial)"></span>
-            <span>${stats.goal}m+</span>
-            <span class="legend-box" style="background:var(--hm-1)"></span>
+            <span>0m</span><span class="legend-box" style="background:var(--hm-0)"></span>
+            <span>&lt;${goal}m</span><span class="legend-box" style="background:var(--hm-partial)"></span>
+            <span>${goal}m+</span><span class="legend-box" style="background:var(--hm-1)"></span>
             <span class="legend-box" style="background:var(--hm-2)"></span>
-            <span class="legend-box" style="background:var(--hm-3)"></span>
-            <span>90m+</span>
+            <span class="legend-box" style="background:var(--hm-3)"></span><span>90m+</span>
           </div>
         </div>
-
-        <div id="heatmapDayDetail" class="day-detail-box">
-          ${renderDayDetailHTML(stats.dayRecords[activeDate], dashState.heatmapFilter, settings, stats.goal)}
+        <div id="homeDayDetail" class="day-detail-box">
+          ${renderHomeDayDetail(dayRecords[activeDate], dashState.homeFilter, settings, goal)}
         </div>
       </div>
     `;
 
-    root.querySelectorAll('[data-hm-filter]').forEach((btn) => {
+    root.querySelectorAll('[data-home-hm-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        dashState.heatmapFilter = btn.getAttribute('data-hm-filter');
-        renderMovementSection(data, settings);
+        dashState.homeFilter = btn.getAttribute('data-home-hm-filter');
+        renderHomeMovement(data, settings);
       });
     });
 
-    root.querySelector('#heatmapYearSelect')?.addEventListener('change', (e) => {
-      dashState.heatmapYear = Number(e.target.value) || 2027;
-      dashState.selectedDate = null;
-      renderMovementSection(data, settings);
+    root.querySelector('#homeYearSelect')?.addEventListener('change', (e) => {
+      dashState.homeYear = Number(e.target.value) || 2027;
+      dashState.homeSelectedDate = null;
+      renderHomeMovement(data, settings);
     });
 
-    root.querySelector('#heatmapGrid')?.addEventListener('click', (e) => {
+    root.querySelector('#homeHeatmapGrid')?.addEventListener('click', (e) => {
       const btn = e.target.closest('.hm-cell[data-date]');
       if (!btn) return;
       const iso = btn.getAttribute('data-date');
-      dashState.selectedDate = iso;
+      dashState.homeSelectedDate = iso;
       root.querySelectorAll('.hm-cell.is-selected').forEach((el) => el.classList.remove('is-selected'));
       btn.classList.add('is-selected');
-      const box = root.querySelector('#heatmapDayDetail');
-      if (box) {
-        box.innerHTML = renderDayDetailHTML(stats.dayRecords[iso], dashState.heatmapFilter, settings, stats.goal);
-      }
+      const box = root.querySelector('#homeDayDetail');
+      if (box) box.innerHTML = renderHomeDayDetail(dayRecords[iso], dashState.homeFilter, settings, goal);
     });
   }
 
   /* ==========================================================================
-     2. 2027 RACE PREP BLOCK & RUNNING MILEAGE CHART
+     2. RUNNING TAB (StravaStats-Inspired Analytics + Run Heatmap + Cardio Tracker)
      ========================================================================== */
 
-  function computeCountdown(raceDateISO) {
-    const target = parseISODate(raceDateISO);
-    if (!target) return { days: 0, status: 'Set Date', sub: 'Edit in Settings' };
-
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const diffDays = Math.round((target.getTime() - today.getTime()) / 86400000);
-
-    if (diffDays > 0) {
-      const weeks = Math.floor(diffDays / 7);
-      const rem = diffDays % 7;
-      const phase = diffDays <= 7 ? 'Race Week!' : diffDays <= 21 ? 'Taper Phase' : 'Training Block';
-      return {
-        days: diffDays,
-        unit: diffDays === 1 ? 'Day Left' : 'Days Left',
-        status: phase,
-        sub: `${weeks}w ${rem}d out • ${formatNiceDate(raceDateISO)}`,
-      };
-    }
-    if (diffDays === 0) {
-      return { days: 'GO!', unit: 'Race Day', status: 'Race Day! 🎉', sub: formatNiceDate(raceDateISO) };
-    }
-    return {
-      days: '✓',
-      unit: 'Completed',
-      status: 'Completed 🎉',
-      sub: formatNiceDate(raceDateISO),
-    };
+  function getRunningRows(data, person, period) {
+    return (data.cardio || []).filter((c) => {
+      if (!isRunActivity(c.activity)) return false;
+      if (person !== 'All' && c.person !== person) return false;
+      if (period && period !== 'ALL' && !String(c.date || '').startsWith(`${period}-`)) return false;
+      return true;
+    });
   }
 
-  function isRunningActivity(activity) {
-    return String(activity || '').toLowerCase().includes('run');
+  function renderRunningTab(data, settings) {
+    const allRunsForPerson = getRunningRows(data, dashState.runPerson, 'ALL');
+    const allRunsAny = getRunningRows(data, 'All', 'ALL');
+    const runYears = getYearsFromRows(allRunsAny, [2027, 2026]);
+
+    if (dashState.runPeriod !== 'ALL' && !runYears.includes(Number(dashState.runPeriod))) {
+      dashState.runPeriod = 'ALL';
+    }
+    if (!dashState.runHeatmapYear || !runYears.includes(dashState.runHeatmapYear)) {
+      dashState.runHeatmapYear = getLatestDataYear(allRunsForPerson.length ? allRunsForPerson : allRunsAny, 2027);
+    }
+
+    const filteredRuns = getRunningRows(data, dashState.runPerson, dashState.runPeriod);
+
+    renderRunningFilterBar(filteredRuns, runYears, data, settings);
+    renderRunningHeatmap(allRunsForPerson, runYears, data, settings);
+    renderRunningProgressGraphics(allRunsForPerson, filteredRuns, runYears, settings);
+    renderRunningMonthlyFreq(filteredRuns);
+    renderRunningScatterplot(filteredRuns);
+    renderRunningElevation(filteredRuns, data, settings);
+    renderScopedCardioTracker({
+      rootId: 'runningCardioTrackerRoot',
+      chartKey: 'runTracker',
+      title: 'General Cardio Tracker — Running',
+      subtitle: 'Searchable running log & distance/time summary across all uploaded runs.',
+      rows: filteredRuns,
+      allSportRows: allRunsForPerson,
+      isSwim: false,
+      accentRgba: 'rgba(249, 115, 22, 0.82)',
+      accentHover: '#ea580c',
+      accentTextVar: 'var(--race-strong)',
+      badgeClass: 'badge-race',
+      metric: dashState.runTrackerMetric,
+      search: dashState.runTrackerSearch,
+      limit: dashState.runTrackerLimit,
+      yearLabel: dashState.runPeriod === 'ALL' ? 'All Time' : dashState.runPeriod,
+      showOwnFilters: false,
+      settings,
+      onUpdate: (patch) => {
+        if (patch.metric !== undefined) dashState.runTrackerMetric = patch.metric;
+        if (patch.search !== undefined) dashState.runTrackerSearch = patch.search;
+        if (patch.limit !== undefined) dashState.runTrackerLimit = patch.limit;
+        renderRunningTab(data, settings);
+      },
+    });
   }
 
-  function renderRacePrepSection(data, settings) {
-    const root = document.getElementById('dashboardRaceRoot');
+  function renderRunningFilterBar(runs, runYears, data, settings) {
+    const root = document.getElementById('runningFilterBarRoot');
     if (!root) return;
 
     const meLabel = App.Storage.formatPersonLabel('Me', settings);
     const herLabel = App.Storage.formatPersonLabel('Her', settings);
-    const races = (settings.races && settings.races.length ? settings.races : App.Config.DEFAULT_SETTINGS.races).slice(0, 2);
-    const yearPrefix = `${dashState.heatmapYear}-`;
+    const totalMiles = Math.round(runs.reduce((s, r) => s + (Number(r.distanceMi) || 0), 0) * 10) / 10;
+    const totalMins = runs.reduce((s, r) => s + (Number(r.durationMin) || 0), 0);
+    const totalElev = Math.round(runs.reduce((s, r) => s + (Number(r.elevationFt) || 0), 0));
+    const avgPace = totalMiles > 0 ? formatPaceMinSec(totalMins / totalMiles) : '—';
 
-    const runs = (data.cardio || []).filter((c) => {
-      if (!c.date || !c.date.startsWith(yearPrefix)) return false;
-      if (!isRunningActivity(c.activity)) return false;
-      if (dashState.mileageFilter === 'All') return true;
-      return c.person === dashState.mileageFilter;
+    root.innerHTML = `
+      <div class="card-header" style="margin-bottom:10px;">
+        <div>
+          <h2 class="card-title">Running Analytics Dashboard</h2>
+          <p class="card-subtitle">Consistency, progress, pace vs. distance, elevation, and complete run log.</p>
+        </div>
+        <div class="dash-controls-row">
+          <div class="segmented is-compact" role="group" aria-label="Running Person Filter">
+            <button type="button" class="segmented-btn ${dashState.runPerson === 'Me' ? 'is-active' : ''}" data-run-person="Me">${escapeHtml(meLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.runPerson === 'Her' ? 'is-active' : ''}" data-run-person="Her">${escapeHtml(herLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.runPerson === 'All' ? 'is-active' : ''}" data-run-person="All">All</button>
+          </div>
+          <select id="runPeriodSelect" class="select year-select" aria-label="Running Timeframe">
+            <option value="ALL" ${dashState.runPeriod === 'ALL' ? 'selected' : ''}>All Time</option>
+            ${runYears.map((y) => `<option value="${y}" ${String(dashState.runPeriod) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-tile">
+          <div class="stat-label">Runs</div>
+          <div class="stat-value" style="color:var(--race-strong);">${runs.length.toLocaleString()}</div>
+          <div class="stat-sub">${dashState.runPeriod === 'ALL' ? 'All time' : dashState.runPeriod}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Total Distance</div>
+          <div class="stat-value">${totalMiles.toLocaleString()} <span class="stat-denom">mi</span></div>
+          <div class="stat-sub">${Math.round((totalMins / 60) * 10) / 10} hrs moving</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Overall Avg Pace</div>
+          <div class="stat-value">${escapeHtml(avgPace)}</div>
+          <div class="stat-sub">Weighted by mileage</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Total Climbing</div>
+          <div class="stat-value">${totalElev.toLocaleString()} <span class="stat-denom">ft</span></div>
+          <div class="stat-sub">${totalMiles > 0 ? Math.round(totalElev / totalMiles) + ' ft/mi avg' : '—'}</div>
+        </div>
+      </div>
+    `;
+
+    root.querySelectorAll('[data-run-person]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dashState.runPerson = btn.getAttribute('data-run-person');
+        dashState.runTrackerLimit = 25;
+        renderRunningTab(data, settings);
+      });
     });
 
-    const monthlyMiles = new Array(12).fill(0);
-    const monthlyRuns = new Array(12).fill(0);
-    let ytdMiles = 0;
+    root.querySelector('#runPeriodSelect')?.addEventListener('change', (e) => {
+      dashState.runPeriod = e.target.value;
+      if (dashState.runPeriod !== 'ALL') {
+        dashState.runHeatmapYear = Number(dashState.runPeriod);
+      }
+      dashState.runTrackerLimit = 25;
+      renderRunningTab(data, settings);
+    });
+  }
 
-    runs.forEach((r) => {
-      const mIdx = Number(r.date.slice(5, 7)) - 1;
+  function renderRunningHeatmap(allRunsForPerson, runYears, data, settings) {
+    const root = document.getElementById('runningHeatmapRoot');
+    if (!root) return;
+
+    const year = dashState.runHeatmapYear || 2027;
+    const prefix = `${year}-`;
+    const allDays = getYearDays(year);
+    const byDay = {};
+    let totalMiles = 0;
+    let totalMins = 0;
+    let latestDate = null;
+
+    allRunsForPerson.forEach((r) => {
+      if (!r.date || !r.date.startsWith(prefix)) return;
+      if (!byDay[r.date]) byDay[r.date] = { miles: 0, mins: 0, elev: 0, items: [] };
       const mi = Number(r.distanceMi) || 0;
-      ytdMiles += mi;
-      if (mIdx >= 0 && mIdx < 12) {
-        monthlyMiles[mIdx] += mi;
-        monthlyRuns[mIdx] += 1;
-      }
+      const min = Number(r.durationMin) || 0;
+      const elev = Number(r.elevationFt) || 0;
+      byDay[r.date].miles += mi;
+      byDay[r.date].mins += min;
+      byDay[r.date].elev += elev;
+      byDay[r.date].items.push(
+        `${r.activity} — ${mi} mi (${min} min${r.pace ? ', ' + r.pace : ''}${elev ? ', +' + elev + ' ft' : ''})`
+      );
+      totalMiles += mi;
+      totalMins += min;
+      if (!latestDate || r.date > latestDate) latestDate = r.date;
     });
 
-    const roundedMonthly = monthlyMiles.map((m) => Math.round(m * 10) / 10);
-    const ytdRounded = Math.round(ytdMiles * 10) / 10;
-    const avgRun = runs.length ? Math.round((ytdMiles / runs.length) * 10) / 10 : 0;
+    const runDays = Object.keys(byDay).length;
+    const streaks = computeStreaks(allDays, (iso) => Boolean(byDay[iso]), latestDate, year);
+    const activeDate =
+      (dashState.runHeatmapSelectedDate && dashState.runHeatmapSelectedDate.startsWith(prefix) && dashState.runHeatmapSelectedDate) ||
+      latestDate ||
+      allDays[0];
+    dashState.runHeatmapSelectedDate = activeDate;
 
-    // Show current month (or latest active month with mileage if browsing 2027 in Demo Mode)
-    const todayMonthIdx = new Date().getMonth();
-    let displayMonthIdx = todayMonthIdx;
-    if (roundedMonthly[displayMonthIdx] === 0) {
-      for (let i = 11; i >= 0; i--) {
-        if (roundedMonthly[i] > 0) {
-          displayMonthIdx = i;
-          break;
-        }
-      }
-    }
+    const renderRunDayBox = (iso) => {
+      const d = byDay[iso];
+      if (!d) return `<div class="day-detail-top"><strong>${escapeHtml(formatNiceDate(iso))}</strong><span class="badge">No Run</span></div>`;
+      return `
+        <div class="day-detail-top">
+          <strong>${escapeHtml(formatNiceDate(iso))} — ${Math.round(d.miles * 100) / 100} mi (${Math.round(d.mins)} min)</strong>
+          <span class="badge badge-race">🏃 Run Day</span>
+        </div>
+        <ul class="day-detail-list">${d.items.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>
+      `;
+    };
+
+    const gridHtml = buildHeatmapGridHTML(
+      year,
+      allDays,
+      (iso) => {
+        const d = byDay[iso];
+        if (!d) return { level: '0', title: `${iso}: Rest` };
+        const lvl = d.miles >= 7 ? '3' : d.miles >= 3 ? '2' : '1';
+        return { level: lvl, title: `${iso}: ${Math.round(d.miles * 100) / 100} mi (${Math.round(d.mins)} min)` };
+      },
+      activeDate,
+      'runHeatmapGrid'
+    );
 
     root.innerHTML = `
       <div class="card-header">
         <div>
-          <h2 class="card-title">2027 Race Prep Block</h2>
-          <p class="card-subtitle">Live countdowns &amp; ${dashState.heatmapYear} running mileage summary.</p>
+          <h2 class="card-title">Running Consistency Heatmap (${year})</h2>
+          <p class="card-subtitle">Daily running calendar shaded by mileage.</p>
         </div>
-        <div class="dash-controls-row">
-          <div class="segmented is-compact" role="group" aria-label="Running Mileage Person Filter">
-            <button type="button" class="segmented-btn ${dashState.mileageFilter === 'Me' ? 'is-active' : ''}" data-mile-filter="Me">${escapeHtml(meLabel)}</button>
-            <button type="button" class="segmented-btn ${dashState.mileageFilter === 'Her' ? 'is-active' : ''}" data-mile-filter="Her">${escapeHtml(herLabel)}</button>
-            <button type="button" class="segmented-btn ${dashState.mileageFilter === 'All' ? 'is-active' : ''}" data-mile-filter="All">All</button>
+        <select id="runHeatmapYearSelect" class="select year-select" aria-label="Running Heatmap Year">
+          ${runYears.map((y) => `<option value="${y}" ${year === y ? 'selected' : ''}>${y}</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-tile">
+          <div class="stat-label">Run Days (${year})</div>
+          <div class="stat-value" style="color:var(--race-strong);">${runDays}</div>
+          <div class="stat-sub">${Math.round((runDays / allDays.length) * 100)}% of days</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">${year} Miles</div>
+          <div class="stat-value">${Math.round(totalMiles * 10) / 10} <span class="stat-denom">mi</span></div>
+          <div class="stat-sub">${Math.round((totalMins / 60) * 10) / 10} hrs</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Run Streak</div>
+          <div class="stat-value">${streaks.current} <span class="stat-denom">days</span></div>
+          <div class="stat-sub">${escapeHtml(streaks.anchorLabel)}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Longest Streak</div>
+          <div class="stat-value">${streaks.longest} <span class="stat-denom">days</span></div>
+          <div class="stat-sub">Consecutive run days</div>
+        </div>
+      </div>
+
+      <div class="heatmap-wrap hm-theme-run">
+        ${gridHtml}
+        <div class="heatmap-legend">
+          <span>Tap any square for run details</span>
+          <div class="legend-swatches">
+            <span>0</span><span class="legend-box" style="background:var(--hm-0)"></span>
+            <span>&lt;3 mi</span><span class="legend-box" style="background:#fb923c;opacity:0.55"></span>
+            <span>3–7 mi</span><span class="legend-box" style="background:#fb923c"></span>
+            <span>7+ mi</span><span class="legend-box" style="background:#ea580c"></span>
           </div>
-          <button type="button" id="editRaceDatesBtn" class="btn btn-ghost">Edit Dates</button>
         </div>
-      </div>
-
-      <div class="race-grid">
-        ${races
-          .map((race) => {
-            const cd = computeCountdown(race.date);
-            return `
-              <div class="race-card">
-                <div>
-                  <span class="badge badge-race">${escapeHtml(cd.status)}</span>
-                  <div class="race-name">${escapeHtml(race.name)}</div>
-                  <div class="entry-meta">${escapeHtml(cd.sub)}</div>
-                </div>
-                <div class="race-days">
-                  <div class="race-days-num">${escapeHtml(cd.days)}</div>
-                  <div class="race-days-unit">${escapeHtml(cd.unit)}</div>
-                </div>
-              </div>
-            `;
-          })
-          .join('')}
-      </div>
-
-      <div class="stat-grid" style="margin-top:14px;">
-        <div class="stat-tile">
-          <div class="stat-label">YTD Running Miles</div>
-          <div class="stat-value" style="color:var(--race-strong);">${ytdRounded} <span class="stat-denom">mi</span></div>
-          <div class="stat-sub">${dashState.heatmapYear} total</div>
-        </div>
-        <div class="stat-tile">
-          <div class="stat-label">${MONTH_NAMES[displayMonthIdx]} Mileage</div>
-          <div class="stat-value">${roundedMonthly[displayMonthIdx]} <span class="stat-denom">mi</span></div>
-          <div class="stat-sub">${monthlyRuns[displayMonthIdx]} runs in ${MONTH_NAMES[displayMonthIdx]}</div>
-        </div>
-        <div class="stat-tile">
-          <div class="stat-label">Runs Logged</div>
-          <div class="stat-value">${runs.length}</div>
-          <div class="stat-sub">Outdoor, Trail &amp; Treadmill</div>
-        </div>
-        <div class="stat-tile">
-          <div class="stat-label">Avg Distance</div>
-          <div class="stat-value">${avgRun} <span class="stat-denom">mi</span></div>
-          <div class="stat-sub">Per run session</div>
-        </div>
-      </div>
-
-      <div class="chart-wrap" style="margin-top:16px;">
-        <canvas id="monthlyMileageChart" aria-label="Monthly Running Mileage Chart"></canvas>
+        <div id="runHeatmapDayDetail" class="day-detail-box">${renderRunDayBox(activeDate)}</div>
       </div>
     `;
 
-    root.querySelectorAll('[data-mile-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        dashState.mileageFilter = btn.getAttribute('data-mile-filter');
-        renderRacePrepSection(data, settings);
-      });
+    root.querySelector('#runHeatmapYearSelect')?.addEventListener('change', (e) => {
+      dashState.runHeatmapYear = Number(e.target.value) || 2027;
+      dashState.runHeatmapSelectedDate = null;
+      renderRunningHeatmap(allRunsForPerson, runYears, data, settings);
     });
 
-    root.querySelector('#editRaceDatesBtn')?.addEventListener('click', () => App.UI.openSettings());
+    root.querySelector('#runHeatmapGrid')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.hm-cell[data-date]');
+      if (!btn) return;
+      const iso = btn.getAttribute('data-date');
+      dashState.runHeatmapSelectedDate = iso;
+      root.querySelectorAll('.hm-cell.is-selected').forEach((el) => el.classList.remove('is-selected'));
+      btn.classList.add('is-selected');
+      const box = root.querySelector('#runHeatmapDayDetail');
+      if (box) box.innerHTML = renderRunDayBox(iso);
+    });
+  }
 
-    // Render Chart.js Monthly Mileage Bar Chart
-    destroyChart('mileage');
-    const canvas = document.getElementById('monthlyMileageChart');
-    if (canvas && typeof global.Chart !== 'undefined') {
+  function renderRunningProgressGraphics(allRunsForPerson, filteredRuns, runYears, settings) {
+    const root = document.getElementById('runningProgressRoot');
+    if (!root) return;
+
+    const goalMiles = Number(settings.annualRunGoalMiles || 500);
+    const activeGoalYear =
+      dashState.runPeriod !== 'ALL'
+        ? Number(dashState.runPeriod)
+        : getLatestDataYear(allRunsForPerson, 2027);
+    const goalYearRuns = allRunsForPerson.filter((r) => String(r.date || '').startsWith(`${activeGoalYear}-`));
+    const goalYearMiles = Math.round(goalYearRuns.reduce((s, r) => s + (Number(r.distanceMi) || 0), 0) * 10) / 10;
+    const goalPct = Math.min(100, Math.round((goalYearMiles / Math.max(1, goalMiles)) * 100));
+
+    // Distance Distribution Buckets (across filteredRuns)
+    const buckets = [
+      { label: '< 3 mi', count: 0 },
+      { label: '3 – 6 mi', count: 0 },
+      { label: '6 – 10 mi', count: 0 },
+      { label: '10+ mi', count: 0 },
+    ];
+    let longestRun = null;
+    let fastestRun = null;
+
+    filteredRuns.forEach((r) => {
+      const mi = Number(r.distanceMi) || 0;
+      const min = Number(r.durationMin) || 0;
+      if (mi < 3) buckets[0].count += 1;
+      else if (mi < 6) buckets[1].count += 1;
+      else if (mi < 10) buckets[2].count += 1;
+      else buckets[3].count += 1;
+
+      if (mi > 0 && (!longestRun || mi > longestRun.distanceMi)) longestRun = r;
+      if (mi >= 2 && min > 0) {
+        const paceVal = min / mi;
+        if (paceVal >= 4 && paceVal <= 20 && (!fastestRun || paceVal < fastestRun.paceVal)) {
+          fastestRun = Object.assign({ paceVal }, r);
+        }
+      }
+    });
+    const maxBucket = Math.max(1, ...buckets.map((b) => b.count));
+
+    // Cumulative multi-year mileage series (up to latest 4 years with run data)
+    const yearsWithRuns = runYears.filter((y) =>
+      allRunsForPerson.some((r) => String(r.date || '').startsWith(`${y}-`))
+    ).slice(0, 4);
+
+    root.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Running Progress Graphics</h2>
+          <p class="card-subtitle">Annual mileage goal, cumulative year-over-year comparison, and distance distribution.</p>
+        </div>
+        <button type="button" id="editRunGoalBtn" class="btn btn-ghost">Edit Goal</button>
+      </div>
+
+      <div class="progress-graphics-grid">
+        <div class="progress-card">
+          <div class="progress-card-top">
+            <span class="progress-card-title">${activeGoalYear} Annual Mileage Goal</span>
+            <span class="badge badge-race">${goalPct}%</span>
+          </div>
+          <div class="progress-card-big" style="margin-top:6px;">
+            ${goalYearMiles.toLocaleString()} <span class="stat-denom">/ ${goalMiles.toLocaleString()} mi</span>
+          </div>
+          <div class="progress-track" style="height:12px;">
+            <div class="progress-fill" style="width:${goalPct}%;background:linear-gradient(90deg,var(--race),#fb923c);"></div>
+          </div>
+          <div class="stat-sub" style="margin-top:8px;">
+            ${goalYearMiles >= goalMiles
+              ? `🎉 Goal crushed by ${Math.round((goalYearMiles - goalMiles) * 10) / 10} mi!`
+              : `${Math.round((goalMiles - goalYearMiles) * 10) / 10} mi remaining across ${goalYearRuns.length} runs logged in ${activeGoalYear}`}
+          </div>
+          <div class="form-row-2" style="margin-top:12px;">
+            <div class="stat-tile" style="padding:10px;">
+              <div class="stat-label">Longest Run</div>
+              <div style="font-weight:800;font-size:1.05rem;">${longestRun ? longestRun.distanceMi + ' mi' : '—'}</div>
+              <div class="stat-sub">${longestRun ? longestRun.date : 'No runs'}</div>
+            </div>
+            <div class="stat-tile" style="padding:10px;">
+              <div class="stat-label">Fastest Pace (2+ mi)</div>
+              <div style="font-weight:800;font-size:1.05rem;">${fastestRun ? formatPaceMinSec(fastestRun.paceVal) : '—'}</div>
+              <div class="stat-sub">${fastestRun ? `${fastestRun.distanceMi} mi on ${fastestRun.date}` : 'No runs'}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="progress-card">
+          <div class="progress-card-top">
+            <span class="progress-card-title">Run Distance Distribution</span>
+            <span class="field-hint">${filteredRuns.length} runs</span>
+          </div>
+          <div class="bucket-list">
+            ${buckets
+              .map((b) => {
+                const barPct = Math.round((b.count / maxBucket) * 100);
+                const share = filteredRuns.length ? Math.round((b.count / filteredRuns.length) * 100) : 0;
+                return `
+                  <div class="bucket-row">
+                    <span class="bucket-label">${b.label}</span>
+                    <div class="bucket-track"><div class="bucket-fill" style="width:${barPct}%"></div></div>
+                    <span class="bucket-count">${b.count} (${share}%)</span>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      </div>
+
+      ${
+        yearsWithRuns.length > 0
+          ? `<div style="margin-top:16px;">
+               <div class="recent-header">Cumulative Mileage Progress (Year-over-Year)</div>
+               <div class="chart-wrap">
+                 <canvas id="runningCumulativeChart" aria-label="Cumulative Mileage Year-over-Year Chart"></canvas>
+               </div>
+             </div>`
+          : ''
+      }
+    `;
+
+    root.querySelector('#editRunGoalBtn')?.addEventListener('click', () => App.UI.openSettings());
+
+    destroyChart('runCumulative');
+    const canvas = document.getElementById('runningCumulativeChart');
+    if (canvas && yearsWithRuns.length > 0 && typeof global.Chart !== 'undefined') {
       const colors = getChartColors();
-      dashState.charts.mileage = new global.Chart(canvas.getContext('2d'), {
+      const datasets = yearsWithRuns.map((y, idx) => {
+        const monthly = new Array(12).fill(0);
+        let maxMonth = -1;
+        allRunsForPerson.forEach((r) => {
+          if (!String(r.date || '').startsWith(`${y}-`)) return;
+          const m = Number(r.date.slice(5, 7)) - 1;
+          if (m >= 0 && m < 12) {
+            monthly[m] += Number(r.distanceMi) || 0;
+            if (m > maxMonth) maxMonth = m;
+          }
+        });
+        let runningSum = 0;
+        const cum = monthly.map((val, mIdx) => {
+          if (mIdx > maxMonth) return null;
+          runningSum += val;
+          return Math.round(runningSum * 10) / 10;
+        });
+        const color = YEAR_PALETTE[idx % YEAR_PALETTE.length];
+        return {
+          label: String(y),
+          data: cum,
+          borderColor: color,
+          backgroundColor: color,
+          tension: 0.25,
+          borderWidth: idx === 0 ? 3 : 2,
+          pointRadius: 3,
+          spanGaps: false,
+        };
+      });
+
+      dashState.charts.runCumulative = new global.Chart(canvas.getContext('2d'), {
+        type: 'line',
+        data: { labels: MONTH_NAMES, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: colors.text, boxWidth: 12 } },
+            tooltip: {
+              backgroundColor: colors.tooltipBg,
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y} mi cumulative`,
+              },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: colors.text } },
+            y: {
+              beginAtZero: true,
+              grid: { color: colors.grid },
+              ticks: { color: colors.text, callback: (v) => `${v} mi` },
+            },
+          },
+        },
+      });
+    }
+  }
+
+  function renderRunningMonthlyFreq(filteredRuns) {
+    const root = document.getElementById('runningMonthlyFreqRoot');
+    if (!root) return;
+
+    let labels = [];
+    let milesSeries = [];
+    let freqSeries = [];
+
+    if (dashState.runPeriod !== 'ALL') {
+      labels = MONTH_NAMES;
+      milesSeries = new Array(12).fill(0);
+      freqSeries = new Array(12).fill(0);
+      filteredRuns.forEach((r) => {
+        const m = Number(String(r.date || '').slice(5, 7)) - 1;
+        if (m >= 0 && m < 12) {
+          milesSeries[m] += Number(r.distanceMi) || 0;
+          freqSeries[m] += 1;
+        }
+      });
+    } else {
+      // Rolling last 12 active months across all years
+      const monthMap = {};
+      filteredRuns.forEach((r) => {
+        const ym = String(r.date || '').slice(0, 7);
+        if (!/^\d{4}-\d{2}$/.test(ym)) return;
+        if (!monthMap[ym]) monthMap[ym] = { mi: 0, count: 0 };
+        monthMap[ym].mi += Number(r.distanceMi) || 0;
+        monthMap[ym].count += 1;
+      });
+      const keys = Object.keys(monthMap).sort().slice(-12);
+      labels = keys.map((ym) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} '${ym.slice(2, 4)}`);
+      milesSeries = keys.map((ym) => monthMap[ym].mi);
+      freqSeries = keys.map((ym) => monthMap[ym].count);
+    }
+
+    milesSeries = milesSeries.map((v) => Math.round(v * 10) / 10);
+
+    root.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Monthly Distance &amp; Frequency</h2>
+          <p class="card-subtitle">
+            ${dashState.runPeriod === 'ALL'
+              ? 'Last 12 active months — total distance (bars) vs. number of runs (line).'
+              : `${dashState.runPeriod} monthly distance (bars) vs. run frequency (line).`}
+          </p>
+        </div>
+      </div>
+      ${
+        filteredRuns.length === 0
+          ? '<p class="field-hint">No runs logged for this filter yet.</p>'
+          : '<div class="chart-wrap-tall"><canvas id="runningMonthlyFreqChart" aria-label="Monthly Distance and Frequency Chart"></canvas></div>'
+      }
+    `;
+
+    destroyChart('runMonthlyFreq');
+    const canvas = document.getElementById('runningMonthlyFreqChart');
+    if (canvas && filteredRuns.length > 0 && typeof global.Chart !== 'undefined') {
+      const colors = getChartColors();
+      dashState.charts.runMonthlyFreq = new global.Chart(canvas.getContext('2d'), {
         type: 'bar',
         data: {
-          labels: MONTH_NAMES,
+          labels,
           datasets: [
             {
-              label: 'Miles',
-              data: roundedMonthly,
-              backgroundColor: 'rgba(249, 115, 22, 0.82)',
+              type: 'bar',
+              label: 'Distance (mi)',
+              data: milesSeries,
+              yAxisID: 'y',
+              backgroundColor: 'rgba(249, 115, 22, 0.78)',
               hoverBackgroundColor: '#ea580c',
               borderRadius: 6,
               maxBarThickness: 34,
+            },
+            {
+              type: 'line',
+              label: 'Runs (#)',
+              data: freqSeries,
+              yAxisID: 'y1',
+              borderColor: '#10b981',
+              backgroundColor: '#10b981',
+              borderWidth: 2.5,
+              tension: 0.3,
+              pointRadius: 4,
+              pointHoverRadius: 6,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: colors.text, boxWidth: 12 } },
+            tooltip: { backgroundColor: colors.tooltipBg },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: colors.text, font: { size: 11 } } },
+            y: {
+              position: 'left',
+              beginAtZero: true,
+              grid: { color: colors.grid },
+              ticks: { color: colors.text, callback: (v) => `${v} mi` },
+            },
+            y1: {
+              position: 'right',
+              beginAtZero: true,
+              grid: { drawOnChartArea: false },
+              ticks: { color: '#10b981', precision: 0, callback: (v) => `${v} runs` },
+            },
+          },
+        },
+      });
+    }
+  }
+
+  function renderRunningScatterplot(filteredRuns) {
+    const root = document.getElementById('runningScatterRoot');
+    if (!root) return;
+
+    const byYear = {};
+    filteredRuns.forEach((r) => {
+      const dist = Number(r.distanceMi) || 0;
+      const dur = Number(r.durationMin) || 0;
+      if (dist <= 0.2 || dur <= 0) return;
+      const paceVal = dur / dist;
+      if (!isFinite(paceVal) || paceVal < 4 || paceVal > 20) return;
+      const yr = String(r.date || '').slice(0, 4) || 'Other';
+      if (!byYear[yr]) byYear[yr] = [];
+      byYear[yr].push({
+        x: Math.round(dist * 100) / 100,
+        y: Math.round(paceVal * 100) / 100,
+        raw: r,
+      });
+    });
+
+    const years = Object.keys(byYear).sort((a, b) => b.localeCompare(a));
+    const totalPoints = years.reduce((sum, y) => sum + byYear[y].length, 0);
+
+    root.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Pace vs. Distance Scatterplot</h2>
+          <p class="card-subtitle">Faster paces sit higher on the vertical axis; each dot is an individual run.</p>
+        </div>
+        <span class="badge badge-race">${totalPoints} runs plotted</span>
+      </div>
+      ${
+        totalPoints === 0
+          ? '<p class="field-hint">Log runs with both distance and duration to view the Pace vs. Distance scatterplot.</p>'
+          : '<div class="chart-wrap-tall"><canvas id="runningScatterChart" aria-label="Pace vs Distance Scatterplot"></canvas></div>'
+      }
+    `;
+
+    destroyChart('runScatter');
+    const canvas = document.getElementById('runningScatterChart');
+    if (canvas && totalPoints > 0 && typeof global.Chart !== 'undefined') {
+      const colors = getChartColors();
+      const datasets = years.map((yr, idx) => {
+        const col = YEAR_PALETTE[idx % YEAR_PALETTE.length];
+        return {
+          label: yr,
+          data: byYear[yr],
+          backgroundColor: col + 'cc',
+          borderColor: col,
+          borderWidth: 1,
+          pointRadius: 5,
+          pointHoverRadius: 7,
+        };
+      });
+
+      dashState.charts.runScatter = new global.Chart(canvas.getContext('2d'), {
+        type: 'scatter',
+        data: { datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: colors.text, boxWidth: 10 } },
+            tooltip: {
+              backgroundColor: colors.tooltipBg,
+              callbacks: {
+                label: (ctx) => {
+                  const pt = ctx.raw;
+                  const r = pt.raw;
+                  const lines = [
+                    `${r.date} — ${pt.x} mi @ ${formatPaceMinSec(pt.y)}`,
+                    `Duration: ${r.durationMin} min${r.elevationFt ? ' • +' + r.elevationFt + ' ft' : ''}`,
+                  ];
+                  if (r.notes) lines.push(r.notes);
+                  return lines;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              title: { display: true, text: 'Distance (miles)', color: colors.text },
+              grid: { color: colors.grid },
+              ticks: { color: colors.text, callback: (v) => `${v} mi` },
+            },
+            y: {
+              reverse: true, // Faster paces (lower min/mi) appear higher!
+              title: { display: true, text: 'Pace (faster ↑)', color: colors.text },
+              grid: { color: colors.grid },
+              ticks: { color: colors.text, callback: (v) => formatPaceMinSec(v).replace(' /mi', '') },
+            },
+          },
+        },
+      });
+    }
+  }
+
+  function renderRunningElevation(filteredRuns, data, settings) {
+    const root = document.getElementById('runningElevationRoot');
+    if (!root) return;
+
+    const elevRuns = filteredRuns.filter((r) => (Number(r.elevationFt) || 0) > 0);
+    const totalGain = Math.round(elevRuns.reduce((s, r) => s + (Number(r.elevationFt) || 0), 0));
+    const totalDistForElev = elevRuns.reduce((s, r) => s + (Number(r.distanceMi) || 0), 0);
+    const avgGain = elevRuns.length ? Math.round(totalGain / elevRuns.length) : 0;
+    const ftPerMi = totalDistForElev > 0 ? Math.round(totalGain / totalDistForElev) : 0;
+    const hilliest = elevRuns.reduce((best, r) => (!best || r.elevationFt > best.elevationFt ? r : best), null);
+
+    root.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Elevation Analysis</h2>
+          <p class="card-subtitle">Total climbing, grade ratio (ft/mi), and monthly vs. distance elevation breakdown.</p>
+        </div>
+        <div class="segmented is-compact" role="group" aria-label="Elevation Chart Mode">
+          <button type="button" class="segmented-btn ${dashState.runElevMode === 'monthly' ? 'is-active' : ''}" data-elev-mode="monthly">By Month</button>
+          <button type="button" class="segmented-btn ${dashState.runElevMode === 'scatter' ? 'is-active' : ''}" data-elev-mode="scatter">vs. Distance</button>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-tile">
+          <div class="stat-label">Total Elevation Gain</div>
+          <div class="stat-value" style="color:var(--accent-strong);">${totalGain.toLocaleString()} <span class="stat-denom">ft</span></div>
+          <div class="stat-sub">${elevRuns.length} runs with elevation</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Avg Gain / Run</div>
+          <div class="stat-value">${avgGain.toLocaleString()} <span class="stat-denom">ft</span></div>
+          <div class="stat-sub">Average climb</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Climbing Ratio</div>
+          <div class="stat-value">${ftPerMi} <span class="stat-denom">ft/mi</span></div>
+          <div class="stat-sub">Hilliness index</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Hilliest Run</div>
+          <div class="stat-value">${hilliest ? hilliest.elevationFt.toLocaleString() : 0} <span class="stat-denom">ft</span></div>
+          <div class="stat-sub">${hilliest ? `${hilliest.distanceMi} mi on ${hilliest.date}` : '—'}</div>
+        </div>
+      </div>
+
+      ${
+        elevRuns.length === 0
+          ? '<p class="field-hint" style="margin-top:12px;">No elevation gain data yet for these runs. Re-import from Samsung Health CSV / GPX or enter Elevation Gain (ft) when logging runs.</p>'
+          : '<div class="chart-wrap" style="margin-top:16px;"><canvas id="runningElevationChart" aria-label="Elevation Analysis Chart"></canvas></div>'
+      }
+    `;
+
+    root.querySelectorAll('[data-elev-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dashState.runElevMode = btn.getAttribute('data-elev-mode');
+        renderRunningElevation(filteredRuns, data, settings);
+      });
+    });
+
+    destroyChart('runElevation');
+    const canvas = document.getElementById('runningElevationChart');
+    if (canvas && elevRuns.length > 0 && typeof global.Chart !== 'undefined') {
+      const colors = getChartColors();
+
+      if (dashState.runElevMode === 'scatter') {
+        const pts = elevRuns
+          .filter((r) => (Number(r.distanceMi) || 0) > 0)
+          .map((r) => ({ x: Number(r.distanceMi), y: Number(r.elevationFt), raw: r }));
+        dashState.charts.runElevation = new global.Chart(canvas.getContext('2d'), {
+          type: 'scatter',
+          data: {
+            datasets: [
+              {
+                label: 'Elevation Gain vs. Distance',
+                data: pts,
+                backgroundColor: 'rgba(16, 185, 129, 0.78)',
+                borderColor: '#059669',
+                pointRadius: 5,
+                pointHoverRadius: 7,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: colors.tooltipBg,
+                callbacks: {
+                  label: (ctx) => {
+                    const r = ctx.raw.raw;
+                    const ratio = r.distanceMi > 0 ? Math.round(r.elevationFt / r.distanceMi) : 0;
+                    return `${r.date}: +${r.elevationFt} ft over ${r.distanceMi} mi (${ratio} ft/mi)`;
+                  },
+                },
+              },
+            },
+            scales: {
+              x: {
+                title: { display: true, text: 'Distance (mi)', color: colors.text },
+                grid: { color: colors.grid },
+                ticks: { color: colors.text, callback: (v) => `${v} mi` },
+              },
+              y: {
+                beginAtZero: true,
+                title: { display: true, text: 'Elevation Gain (ft)', color: colors.text },
+                grid: { color: colors.grid },
+                ticks: { color: colors.text, callback: (v) => `${v} ft` },
+              },
+            },
+          },
+        });
+      } else {
+        // Monthly Elevation Gain bar chart
+        let labels = MONTH_NAMES;
+        let series = new Array(12).fill(0);
+        if (dashState.runPeriod !== 'ALL') {
+          elevRuns.forEach((r) => {
+            const m = Number(String(r.date || '').slice(5, 7)) - 1;
+            if (m >= 0 && m < 12) series[m] += Number(r.elevationFt) || 0;
+          });
+        } else {
+          const map = {};
+          elevRuns.forEach((r) => {
+            const ym = String(r.date || '').slice(0, 7);
+            if (!/^\d{4}-\d{2}$/.test(ym)) return;
+            map[ym] = (map[ym] || 0) + (Number(r.elevationFt) || 0);
+          });
+          const keys = Object.keys(map).sort().slice(-12);
+          labels = keys.map((ym) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} '${ym.slice(2, 4)}`);
+          series = keys.map((ym) => Math.round(map[ym]));
+        }
+
+        dashState.charts.runElevation = new global.Chart(canvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'Elevation Gain (ft)',
+                data: series.map((v) => Math.round(v)),
+                backgroundColor: 'rgba(16, 185, 129, 0.8)',
+                hoverBackgroundColor: '#059669',
+                borderRadius: 6,
+                maxBarThickness: 34,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: colors.tooltipBg,
+                callbacks: { label: (ctx) => `+${ctx.parsed.y.toLocaleString()} ft` },
+              },
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: colors.text, font: { size: 11 } } },
+              y: {
+                beginAtZero: true,
+                grid: { color: colors.grid },
+                ticks: { color: colors.text, callback: (v) => `${Number(v).toLocaleString()} ft` },
+              },
+            },
+          },
+        });
+      }
+    }
+  }
+
+  /* ==========================================================================
+     3. SWIMMING TAB (Swim-Only Heatmap + Swim General Cardio Tracker)
+     ========================================================================== */
+
+  function renderSwimmingTab(data, settings) {
+    const allSwimsAny = (data.cardio || []).filter((c) => isSwimActivity(c.activity));
+    const swimYears = getYearsFromRows(allSwimsAny, [2027, 2026]);
+    const personSwims = allSwimsAny.filter((c) => dashState.swimPerson === 'All' || c.person === dashState.swimPerson);
+
+    if (!dashState.swimHeatmapYear || !swimYears.includes(dashState.swimHeatmapYear)) {
+      dashState.swimHeatmapYear = getLatestDataYear(personSwims.length ? personSwims : allSwimsAny, 2027);
+    }
+
+    renderSwimmingHeatmap(personSwims, swimYears, data, settings);
+
+    const trackerSwims = personSwims.filter(
+      (c) => dashState.swimTrackerYear === 'ALL' || String(c.date || '').startsWith(`${dashState.swimTrackerYear}-`)
+    );
+
+    renderScopedCardioTracker({
+      rootId: 'swimmingCardioTrackerRoot',
+      chartKey: 'swimTracker',
+      title: 'General Cardio Tracker — Swimming',
+      subtitle: 'All uploaded Swim workouts across every year (meters, miles, /100m pace & history).',
+      rows: trackerSwims,
+      allSportRows: personSwims,
+      isSwim: true,
+      accentRgba: 'rgba(14, 165, 233, 0.82)',
+      accentHover: '#0284c7',
+      accentTextVar: 'var(--cardio-strong)',
+      badgeClass: 'badge-cardio',
+      metric: dashState.swimTrackerMetric,
+      search: dashState.swimTrackerSearch,
+      limit: dashState.swimTrackerLimit,
+      yearLabel: dashState.swimTrackerYear === 'ALL' ? 'All Time' : dashState.swimTrackerYear,
+      showOwnFilters: true,
+      selectedPerson: dashState.swimPerson,
+      selectedYear: dashState.swimTrackerYear,
+      availableYears: swimYears.map(String),
+      settings,
+      onUpdate: (patch) => {
+        if (patch.person !== undefined) dashState.swimPerson = patch.person;
+        if (patch.year !== undefined) dashState.swimTrackerYear = patch.year;
+        if (patch.metric !== undefined) dashState.swimTrackerMetric = patch.metric;
+        if (patch.search !== undefined) dashState.swimTrackerSearch = patch.search;
+        if (patch.limit !== undefined) dashState.swimTrackerLimit = patch.limit;
+        renderSwimmingTab(data, settings);
+      },
+    });
+  }
+
+  function renderSwimmingHeatmap(personSwims, swimYears, data, settings) {
+    const root = document.getElementById('swimmingHeatmapRoot');
+    if (!root) return;
+
+    const meLabel = App.Storage.formatPersonLabel('Me', settings);
+    const herLabel = App.Storage.formatPersonLabel('Her', settings);
+    const year = dashState.swimHeatmapYear || 2027;
+    const prefix = `${year}-`;
+    const allDays = getYearDays(year);
+    const byDay = {};
+    let totalMeters = 0;
+    let totalMins = 0;
+    let latestDate = null;
+
+    personSwims.forEach((s) => {
+      if (!s.date || !s.date.startsWith(prefix)) return;
+      if (!byDay[s.date]) byDay[s.date] = { meters: 0, miles: 0, mins: 0, items: [] };
+      const mi = Number(s.distanceMi) || 0;
+      const meters = Math.round(mi * 1609.344);
+      const min = Number(s.durationMin) || 0;
+      byDay[s.date].meters += meters;
+      byDay[s.date].miles += mi;
+      byDay[s.date].mins += min;
+      byDay[s.date].items.push(`Swim — ${meters.toLocaleString()} m (${mi} mi, ${min} min${s.pace ? ', ' + s.pace : ''})`);
+      totalMeters += meters;
+      totalMins += min;
+      if (!latestDate || s.date > latestDate) latestDate = s.date;
+    });
+
+    const swimDays = Object.keys(byDay).length;
+    const streaks = computeStreaks(allDays, (iso) => Boolean(byDay[iso]), latestDate, year);
+    const activeDate =
+      (dashState.swimHeatmapSelectedDate && dashState.swimHeatmapSelectedDate.startsWith(prefix) && dashState.swimHeatmapSelectedDate) ||
+      latestDate ||
+      allDays[0];
+    dashState.swimHeatmapSelectedDate = activeDate;
+
+    const renderSwimDayBox = (iso) => {
+      const d = byDay[iso];
+      if (!d) return `<div class="day-detail-top"><strong>${escapeHtml(formatNiceDate(iso))}</strong><span class="badge">No Swim</span></div>`;
+      return `
+        <div class="day-detail-top">
+          <strong>${escapeHtml(formatNiceDate(iso))} — ${d.meters.toLocaleString()} m (${Math.round(d.mins)} min)</strong>
+          <span class="badge badge-cardio">🏊 Swim Day</span>
+        </div>
+        <ul class="day-detail-list">${d.items.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>
+      `;
+    };
+
+    const gridHtml = buildHeatmapGridHTML(
+      year,
+      allDays,
+      (iso) => {
+        const d = byDay[iso];
+        if (!d) return { level: '0', title: `${iso}: Rest` };
+        const lvl = d.meters >= 1500 ? '3' : d.meters >= 800 ? '2' : '1';
+        return { level: lvl, title: `${iso}: ${d.meters.toLocaleString()} m (${Math.round(d.mins)} min)` };
+      },
+      activeDate,
+      'swimHeatmapGrid'
+    );
+
+    root.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Swimming Consistency Heatmap (${year})</h2>
+          <p class="card-subtitle">Daily swim calendar shaded by meters swum.</p>
+        </div>
+        <div class="dash-controls-row">
+          <div class="segmented is-compact" role="group" aria-label="Swim Person Filter">
+            <button type="button" class="segmented-btn ${dashState.swimPerson === 'Me' ? 'is-active' : ''}" data-swim-person="Me">${escapeHtml(meLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.swimPerson === 'Her' ? 'is-active' : ''}" data-swim-person="Her">${escapeHtml(herLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.swimPerson === 'All' ? 'is-active' : ''}" data-swim-person="All">All</button>
+          </div>
+          <select id="swimHeatmapYearSelect" class="select year-select" aria-label="Swim Year">
+            ${swimYears.map((y) => `<option value="${y}" ${year === y ? 'selected' : ''}>${y}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-tile">
+          <div class="stat-label">Swim Days (${year})</div>
+          <div class="stat-value" style="color:var(--cardio-strong);">${swimDays}</div>
+          <div class="stat-sub">Sessions logged</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">${year} Distance</div>
+          <div class="stat-value">${totalMeters.toLocaleString()} <span class="stat-denom">m</span></div>
+          <div class="stat-sub">${Math.round((totalMeters / 1609.344) * 10) / 10} mi</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Longest Streak</div>
+          <div class="stat-value">${streaks.longest} <span class="stat-denom">days</span></div>
+          <div class="stat-sub">Consecutive swim days</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Swim Time</div>
+          <div class="stat-value">${Math.round((totalMins / 60) * 10) / 10} <span class="stat-denom">hrs</span></div>
+          <div class="stat-sub">${Math.round(totalMins)} total mins</div>
+        </div>
+      </div>
+
+      <div class="heatmap-wrap hm-theme-swim">
+        ${gridHtml}
+        <div class="heatmap-legend">
+          <span>Tap any square for swim details</span>
+          <div class="legend-swatches">
+            <span>0</span><span class="legend-box" style="background:var(--hm-0)"></span>
+            <span>&lt;800m</span><span class="legend-box" style="background:#38bdf8;opacity:0.55"></span>
+            <span>800–1500m</span><span class="legend-box" style="background:#38bdf8"></span>
+            <span>1500m+</span><span class="legend-box" style="background:#0284c7"></span>
+          </div>
+        </div>
+        <div id="swimHeatmapDayDetail" class="day-detail-box">${renderSwimDayBox(activeDate)}</div>
+      </div>
+    `;
+
+    root.querySelectorAll('[data-swim-person]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dashState.swimPerson = btn.getAttribute('data-swim-person');
+        renderSwimmingTab(data, settings);
+      });
+    });
+
+    root.querySelector('#swimHeatmapYearSelect')?.addEventListener('change', (e) => {
+      dashState.swimHeatmapYear = Number(e.target.value) || 2027;
+      dashState.swimHeatmapSelectedDate = null;
+      renderSwimmingHeatmap(personSwims, swimYears, data, settings);
+    });
+
+    root.querySelector('#swimHeatmapGrid')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.hm-cell[data-date]');
+      if (!btn) return;
+      const iso = btn.getAttribute('data-date');
+      dashState.swimHeatmapSelectedDate = iso;
+      root.querySelectorAll('.hm-cell.is-selected').forEach((el) => el.classList.remove('is-selected'));
+      btn.classList.add('is-selected');
+      const box = root.querySelector('#swimHeatmapDayDetail');
+      if (box) box.innerHTML = renderSwimDayBox(iso);
+    });
+  }
+
+  /* ==========================================================================
+     SHARED SCOPED GENERAL CARDIO TRACKER (Used on Running & Swimming Tabs)
+     ========================================================================== */
+
+  function renderScopedCardioTracker(opts) {
+    const root = document.getElementById(opts.rootId);
+    if (!root) return;
+
+    const meLabel = App.Storage.formatPersonLabel('Me', opts.settings);
+    const herLabel = App.Storage.formatPersonLabel('Her', opts.settings);
+    const searchQ = (opts.search || '').trim().toLowerCase();
+
+    const filtered = (opts.rows || [])
+      .filter((c) => {
+        if (!searchQ) return true;
+        const hay = `${c.date} ${c.activity} ${c.notes} ${c.source} ${c.person}`.toLowerCase();
+        return hay.includes(searchQ);
+      })
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+    const totalSessions = filtered.length;
+    const totalMiles = filtered.reduce((sum, c) => sum + (Number(c.distanceMi) || 0), 0);
+    const totalMins = filtered.reduce((sum, c) => sum + (Number(c.durationMin) || 0), 0);
+    const totalMilesRounded = Math.round(totalMiles * 10) / 10;
+    const totalHoursRounded = Math.round((totalMins / 60) * 10) / 10;
+    const avgMins = totalSessions ? Math.round((totalMins / totalSessions) * 10) / 10 : 0;
+    const avgMiles = totalSessions ? Math.round((totalMiles / totalSessions) * 100) / 100 : 0;
+    const totalMeters = Math.round(totalMiles * 1609.344);
+
+    const yearsInFiltered = Array.from(
+      new Set(filtered.map((c) => String(c.date || '').slice(0, 4)).filter((y) => /^\d{4}$/.test(y)))
+    ).sort();
+    const useYearlyBuckets = opts.yearLabel === 'All Time' && yearsInFiltered.length > 1;
+
+    let chartLabels = [];
+    let chartValues = [];
+    let chartCounts = [];
+
+    if (useYearlyBuckets) {
+      chartLabels = yearsInFiltered;
+      const byYear = {};
+      yearsInFiltered.forEach((y) => (byYear[y] = { distance: 0, duration: 0, sessions: 0 }));
+      filtered.forEach((c) => {
+        const y = String(c.date || '').slice(0, 4);
+        if (!byYear[y]) return;
+        byYear[y].distance += Number(c.distanceMi) || 0;
+        byYear[y].duration += Number(c.durationMin) || 0;
+        byYear[y].sessions += 1;
+      });
+      chartValues = yearsInFiltered.map((y) => Math.round(byYear[y][opts.metric] * 10) / 10);
+      chartCounts = yearsInFiltered.map((y) => byYear[y].sessions);
+    } else {
+      chartLabels = MONTH_NAMES;
+      const byMonth = Array.from({ length: 12 }, () => ({ distance: 0, duration: 0, sessions: 0 }));
+      filtered.forEach((c) => {
+        const m = Number(String(c.date || '').slice(5, 7)) - 1;
+        if (m < 0 || m > 11) return;
+        byMonth[m].distance += Number(c.distanceMi) || 0;
+        byMonth[m].duration += Number(c.durationMin) || 0;
+        byMonth[m].sessions += 1;
+      });
+      chartValues = byMonth.map((m) => Math.round(m[opts.metric] * 10) / 10);
+      chartCounts = byMonth.map((m) => m.sessions);
+    }
+
+    const visibleRows = filtered.slice(0, opts.limit);
+    const hasMore = filtered.length > visibleRows.length;
+    const canvasId = `${opts.rootId}_canvas`;
+
+    root.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">${escapeHtml(opts.title)}</h2>
+          <p class="card-subtitle">${escapeHtml(opts.subtitle)}</p>
+        </div>
+        ${
+          opts.showOwnFilters
+            ? `<div class="dash-controls-row">
+                 <div class="segmented is-compact">
+                   <button type="button" class="segmented-btn ${opts.selectedPerson === 'Me' ? 'is-active' : ''}" data-sc-person="Me">${escapeHtml(meLabel)}</button>
+                   <button type="button" class="segmented-btn ${opts.selectedPerson === 'Her' ? 'is-active' : ''}" data-sc-person="Her">${escapeHtml(herLabel)}</button>
+                   <button type="button" class="segmented-btn ${opts.selectedPerson === 'All' ? 'is-active' : ''}" data-sc-person="All">All</button>
+                 </div>
+                 <select class="select year-select" data-sc-year aria-label="Timeframe">
+                   <option value="ALL" ${opts.selectedYear === 'ALL' ? 'selected' : ''}>All Time</option>
+                   ${(opts.availableYears || []).map((y) => `<option value="${y}" ${opts.selectedYear === y ? 'selected' : ''}>${y}</option>`).join('')}
+                 </select>
+               </div>`
+            : `<div class="segmented is-compact" role="group" aria-label="Chart Metric">
+                 <button type="button" class="segmented-btn ${opts.metric === 'distance' ? 'is-active' : ''}" data-sc-metric="distance">Distance</button>
+                 <button type="button" class="segmented-btn ${opts.metric === 'duration' ? 'is-active' : ''}" data-sc-metric="duration">Minutes</button>
+                 <button type="button" class="segmented-btn ${opts.metric === 'sessions' ? 'is-active' : ''}" data-sc-metric="sessions">Sessions</button>
+               </div>`
+        }
+      </div>
+
+      ${
+        opts.showOwnFilters
+          ? `<div class="cardio-toolbar" style="margin-bottom:12px;">
+               <div class="field" style="min-width:220px;">
+                 <span class="field-label">Chart Metric</span>
+                 <div class="segmented is-compact" role="group" aria-label="Chart Metric">
+                   <button type="button" class="segmented-btn ${opts.metric === 'distance' ? 'is-active' : ''}" data-sc-metric="distance">Distance</button>
+                   <button type="button" class="segmented-btn ${opts.metric === 'duration' ? 'is-active' : ''}" data-sc-metric="duration">Minutes</button>
+                   <button type="button" class="segmented-btn ${opts.metric === 'sessions' ? 'is-active' : ''}" data-sc-metric="sessions">Sessions</button>
+                 </div>
+               </div>
+             </div>`
+          : ''
+      }
+
+      <div class="stat-grid">
+        <div class="stat-tile">
+          <div class="stat-label">Workouts</div>
+          <div class="stat-value" style="color:${opts.accentTextVar};">${totalSessions.toLocaleString()}</div>
+          <div class="stat-sub">${escapeHtml(opts.yearLabel)}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Total Distance</div>
+          <div class="stat-value">${opts.isSwim ? totalMeters.toLocaleString() : totalMilesRounded.toLocaleString()} <span class="stat-denom">${opts.isSwim ? 'm' : 'mi'}</span></div>
+          <div class="stat-sub">${opts.isSwim ? `${totalMilesRounded} mi total` : `${avgMiles} mi avg`}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Total Time</div>
+          <div class="stat-value">${totalHoursRounded.toLocaleString()} <span class="stat-denom">hrs</span></div>
+          <div class="stat-sub">${Math.round(totalMins).toLocaleString()} total mins</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Avg Session</div>
+          <div class="stat-value">${avgMins} <span class="stat-denom">min</span></div>
+          <div class="stat-sub">${useYearlyBuckets ? 'Grouped by year below' : 'Grouped by month below'}</div>
+        </div>
+      </div>
+
+      ${
+        totalSessions > 0
+          ? `<div class="chart-wrap" style="margin-top:16px;"><canvas id="${canvasId}"></canvas></div>`
+          : ''
+      }
+
+      <div class="recent-block">
+        <div class="cardio-log-header">
+          <span class="recent-header" style="margin:0;">Workout Log (${filtered.length.toLocaleString()})</span>
+          <input type="search" class="input cardio-search-input" data-sc-search placeholder="Search date or notes..." value="${escapeHtml(opts.search)}" />
+        </div>
+        <div class="entry-list">
+          ${
+            visibleRows.length === 0
+              ? '<div class="field-hint">No matching workouts logged yet.</div>'
+              : visibleRows
+                  .map((c) => {
+                    const distText = c.distanceMi
+                      ? opts.isSwim
+                        ? `${Math.round(c.distanceMi * 1609.344).toLocaleString()} m (${c.distanceMi} mi)`
+                        : `${c.distanceMi} mi`
+                      : '';
+                    const elevText = c.elevationFt ? ` • +${c.elevationFt} ft` : '';
+                    return `
+                      <div class="entry-item">
+                        <div class="entry-main">
+                          <div class="entry-title">${escapeHtml(c.activity)}${distText ? ' — ' + escapeHtml(distText) : ''} (${c.durationMin} min)</div>
+                          <div class="entry-meta">${escapeHtml(c.date)} • ${escapeHtml(App.Storage.formatPersonLabel(c.person, opts.settings))}${c.pace ? ' • ' + escapeHtml(c.pace) : ''}${elevText}${c.notes ? ' • ' + escapeHtml(c.notes) : ''}</div>
+                        </div>
+                        <span class="badge ${c.source === 'Watch' ? opts.badgeClass : ''}">${c.source === 'Watch' ? '⌚ Watch' : 'Manual'}</span>
+                      </div>
+                    `;
+                  })
+                  .join('')
+          }
+        </div>
+        ${
+          hasMore
+            ? `<div class="cardio-more-row">
+                 <button type="button" class="btn btn-secondary" data-sc-more>Show 25 More (${visibleRows.length} of ${filtered.length})</button>
+                 <button type="button" class="btn btn-ghost" data-sc-all>Show All (${filtered.length})</button>
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+
+    root.querySelectorAll('[data-sc-person]').forEach((btn) => {
+      btn.addEventListener('click', () => opts.onUpdate({ person: btn.getAttribute('data-sc-person'), limit: 25 }));
+    });
+    root.querySelector('[data-sc-year]')?.addEventListener('change', (e) => {
+      opts.onUpdate({ year: e.target.value, limit: 25 });
+    });
+    root.querySelectorAll('[data-sc-metric]').forEach((btn) => {
+      btn.addEventListener('click', () => opts.onUpdate({ metric: btn.getAttribute('data-sc-metric') }));
+    });
+    root.querySelector('[data-sc-search]')?.addEventListener('input', (e) => {
+      opts.onUpdate({ search: e.target.value, limit: 25 });
+      const el = root.querySelector('[data-sc-search]');
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+    root.querySelector('[data-sc-more]')?.addEventListener('click', () => opts.onUpdate({ limit: opts.limit + 25 }));
+    root.querySelector('[data-sc-all]')?.addEventListener('click', () => opts.onUpdate({ limit: filtered.length }));
+
+    destroyChart(opts.chartKey);
+    const canvas = document.getElementById(canvasId);
+    if (canvas && totalSessions > 0 && typeof global.Chart !== 'undefined') {
+      const colors = getChartColors();
+      const unitMap = { distance: ' mi', duration: ' min', sessions: ' workouts' };
+      const unit = unitMap[opts.metric] || '';
+
+      dashState.charts[opts.chartKey] = new global.Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: chartLabels,
+          datasets: [
+            {
+              label: opts.metric,
+              data: chartValues,
+              backgroundColor: opts.accentRgba,
+              hoverBackgroundColor: opts.accentHover,
+              borderRadius: 6,
+              maxBarThickness: 36,
             },
           ],
         },
@@ -688,23 +1776,21 @@
               backgroundColor: colors.tooltipBg,
               callbacks: {
                 label: (ctx) => {
-                  const mIdx = ctx.dataIndex;
-                  return `${ctx.parsed.y} mi (${monthlyRuns[mIdx]} runs)`;
+                  const idx = ctx.dataIndex;
+                  if (opts.metric === 'sessions') return `${ctx.parsed.y} workouts`;
+                  return `${ctx.parsed.y.toLocaleString()}${unit} (${chartCounts[idx]} workouts)`;
                 },
               },
             },
           },
           scales: {
-            x: {
-              grid: { display: false },
-              ticks: { color: colors.text, font: { size: 11, weight: '600' } },
-            },
+            x: { grid: { display: false }, ticks: { color: colors.text, font: { size: 11, weight: '600' } } },
             y: {
               beginAtZero: true,
               grid: { color: colors.grid },
               ticks: {
                 color: colors.text,
-                callback: (v) => `${v} mi`,
+                callback: (v) => `${Number(v).toLocaleString()}${opts.metric === 'sessions' ? '' : unit}`,
               },
             },
           },
@@ -714,8 +1800,227 @@
   }
 
   /* ==========================================================================
-     3. STRENGTH TRENDS (CHART.JS LINE CHART)
+     4. LIFTING TAB (Lifting-Only Heatmap + Strength Trends)
      ========================================================================== */
+
+  function renderLiftingTab(data, settings) {
+    renderLiftingHeatmap(data, settings);
+    renderStrengthSection(data, settings);
+  }
+
+  function renderLiftingHeatmap(data, settings) {
+    const root = document.getElementById('liftingHeatmapRoot');
+    if (!root) return;
+
+    const weights = data.weights || [];
+    const years = getYearsFromRows(weights, [2027, 2026]);
+    if (!dashState.liftHeatmapYear || !years.includes(dashState.liftHeatmapYear)) {
+      dashState.liftHeatmapYear = getLatestDataYear(weights, 2027);
+    }
+
+    const meLabel = App.Storage.formatPersonLabel('Me', settings);
+    const herLabel = App.Storage.formatPersonLabel('Her', settings);
+    const year = dashState.liftHeatmapYear;
+    const prefix = `${year}-`;
+    const allDays = getYearDays(year);
+
+    const ledgers = { Me: {}, Her: {} };
+    weights.forEach((w) => {
+      if (!w.date || !w.date.startsWith(prefix)) return;
+      const p = w.person === 'Her' ? 'Her' : 'Me';
+      if (!ledgers[p][w.date]) ledgers[p][w.date] = { lifts: 0, sets: 0, vol: 0, items: [] };
+      const d = ledgers[p][w.date];
+      d.lifts += 1;
+      d.sets += Number(w.sets) || 0;
+      d.vol += (Number(w.weight) || 0) * (Number(w.sets) || 0) * (Number(w.reps) || 0);
+      d.items.push(`${w.exercise} — ${w.weight} lbs × ${w.sets}×${w.reps}${w.notes ? ' (' + w.notes + ')' : ''}`);
+    });
+
+    const dayRec = {};
+    let gymDays = 0;
+    let totalSets = 0;
+    let totalVol = 0;
+    let latestDate = null;
+
+    allDays.forEach((iso) => {
+      const m = ledgers.Me[iso];
+      const h = ledgers.Her[iso];
+      let hit = false;
+      let count = 0;
+      if (dashState.liftHeatmapFilter === 'Me') {
+        hit = Boolean(m);
+        count = m ? m.lifts : 0;
+        if (m) {
+          totalSets += m.sets;
+          totalVol += m.vol;
+        }
+      } else if (dashState.liftHeatmapFilter === 'Her') {
+        hit = Boolean(h);
+        count = h ? h.lifts : 0;
+        if (h) {
+          totalSets += h.sets;
+          totalVol += h.vol;
+        }
+      } else {
+        hit = Boolean(m && h);
+        count = hit ? m.lifts + h.lifts : 0;
+        if (m) {
+          totalSets += m.sets;
+          totalVol += m.vol;
+        }
+        if (h) {
+          totalSets += h.sets;
+          totalVol += h.vol;
+        }
+      }
+
+      if (hit) {
+        gymDays += 1;
+        latestDate = iso;
+      } else if (dashState.liftHeatmapFilter === 'Together' && (m || h)) {
+        latestDate = iso;
+      }
+
+      const level = hit
+        ? count >= 3
+          ? '3'
+          : count >= 2
+          ? '2'
+          : '1'
+        : dashState.liftHeatmapFilter === 'Together' && (m || h)
+        ? 'partial'
+        : '0';
+
+      dayRec[iso] = { iso, hit, level, me: m || null, her: h || null };
+    });
+
+    const streaks = computeStreaks(allDays, (iso) => dayRec[iso].hit, latestDate, year);
+    const activeDate =
+      (dashState.liftHeatmapSelectedDate && dashState.liftHeatmapSelectedDate.startsWith(prefix) && dashState.liftHeatmapSelectedDate) ||
+      latestDate ||
+      allDays[0];
+    dashState.liftHeatmapSelectedDate = activeDate;
+
+    const renderLiftDayBox = (iso) => {
+      const r = dayRec[iso];
+      if (!r) return '';
+      if (dashState.liftHeatmapFilter === 'Together') {
+        const meHtml = r.me ? r.me.items.map((i) => `<li>${escapeHtml(i)}</li>`).join('') : '<li class="field-hint">Rest</li>';
+        const herHtml = r.her ? r.her.items.map((i) => `<li>${escapeHtml(i)}</li>`).join('') : '<li class="field-hint">Rest</li>';
+        return `
+          <div class="day-detail-top"><strong>${escapeHtml(formatNiceDate(iso))}</strong><span class="badge ${r.hit ? 'badge-strength' : ''}">${r.hit ? '🏋️ Both Lifted' : 'Rest / Single'}</span></div>
+          <div class="day-detail-cols">
+            <div><div class="day-detail-person"><strong>${escapeHtml(meLabel)}</strong></div><ul class="day-detail-list">${meHtml}</ul></div>
+            <div><div class="day-detail-person"><strong>${escapeHtml(herLabel)}</strong></div><ul class="day-detail-list">${herHtml}</ul></div>
+          </div>
+        `;
+      }
+      const d = dashState.liftHeatmapFilter === 'Her' ? r.her : r.me;
+      if (!d) return `<div class="day-detail-top"><strong>${escapeHtml(formatNiceDate(iso))}</strong><span class="badge">Rest Day</span></div>`;
+      return `
+        <div class="day-detail-top">
+          <strong>${escapeHtml(formatNiceDate(iso))} — ${d.lifts} exercise${d.lifts === 1 ? '' : 's'} (${d.sets} sets)</strong>
+          <span class="badge badge-strength">🏋️ Gym Day</span>
+        </div>
+        <ul class="day-detail-list">${d.items.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>
+      `;
+    };
+
+    const gridHtml = buildHeatmapGridHTML(
+      year,
+      allDays,
+      (iso) => {
+        const r = dayRec[iso];
+        const d = dashState.liftHeatmapFilter === 'Her' ? r.her : r.me;
+        const title = r.hit
+          ? `${iso}: ${dashState.liftHeatmapFilter === 'Together' ? 'Both lifted' : d.lifts + ' lifts, ' + d.sets + ' sets'}`
+          : `${iso}: Rest`;
+        return { level: r.level, title };
+      },
+      activeDate,
+      'liftHeatmapGrid'
+    );
+
+    root.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Lifting Consistency Heatmap (${year})</h2>
+          <p class="card-subtitle">Strength training days only — shaded by exercises logged.</p>
+        </div>
+        <div class="dash-controls-row">
+          <div class="segmented is-compact" role="group" aria-label="Lifting Person Filter">
+            <button type="button" class="segmented-btn ${dashState.liftHeatmapFilter === 'Her' ? 'is-active' : ''}" data-lift-hm="Her">${escapeHtml(herLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.liftHeatmapFilter === 'Me' ? 'is-active' : ''}" data-lift-hm="Me">${escapeHtml(meLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.liftHeatmapFilter === 'Together' ? 'is-active' : ''}" data-lift-hm="Together">Together</button>
+          </div>
+          <select id="liftHeatmapYearSelect" class="select year-select" aria-label="Lifting Year">
+            ${years.map((y) => `<option value="${y}" ${year === y ? 'selected' : ''}>${y}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-tile">
+          <div class="stat-label">Gym Days (${year})</div>
+          <div class="stat-value" style="color:var(--strength-strong);">${gymDays}</div>
+          <div class="stat-sub">Lifting sessions</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Total Sets</div>
+          <div class="stat-value">${totalSets.toLocaleString()}</div>
+          <div class="stat-sub">Logged in ${year}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Total Volume</div>
+          <div class="stat-value">${Math.round(totalVol / 1000).toLocaleString()}k <span class="stat-denom">lbs</span></div>
+          <div class="stat-sub">${Math.round(totalVol).toLocaleString()} lbs moved</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Longest Streak</div>
+          <div class="stat-value">${streaks.longest} <span class="stat-denom">days</span></div>
+          <div class="stat-sub">Consecutive lift days</div>
+        </div>
+      </div>
+
+      <div class="heatmap-wrap hm-theme-lift">
+        ${gridHtml}
+        <div class="heatmap-legend">
+          <span>Tap any square for lift details</span>
+          <div class="legend-swatches">
+            <span>Rest</span><span class="legend-box" style="background:var(--hm-0)"></span>
+            <span>1 lift</span><span class="legend-box" style="background:#818cf8;opacity:0.55"></span>
+            <span>2 lifts</span><span class="legend-box" style="background:#818cf8"></span>
+            <span>3+ lifts</span><span class="legend-box" style="background:#4f46e5"></span>
+          </div>
+        </div>
+        <div id="liftHeatmapDayDetail" class="day-detail-box">${renderLiftDayBox(activeDate)}</div>
+      </div>
+    `;
+
+    root.querySelectorAll('[data-lift-hm]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dashState.liftHeatmapFilter = btn.getAttribute('data-lift-hm');
+        renderLiftingHeatmap(data, settings);
+      });
+    });
+
+    root.querySelector('#liftHeatmapYearSelect')?.addEventListener('change', (e) => {
+      dashState.liftHeatmapYear = Number(e.target.value) || 2027;
+      dashState.liftHeatmapSelectedDate = null;
+      renderLiftingHeatmap(data, settings);
+    });
+
+    root.querySelector('#liftHeatmapGrid')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.hm-cell[data-date]');
+      if (!btn) return;
+      const iso = btn.getAttribute('data-date');
+      dashState.liftHeatmapSelectedDate = iso;
+      root.querySelectorAll('.hm-cell.is-selected').forEach((el) => el.classList.remove('is-selected'));
+      btn.classList.add('is-selected');
+      const box = root.querySelector('#liftHeatmapDayDetail');
+      if (box) box.innerHTML = renderLiftDayBox(iso);
+    });
+  }
 
   function computeE1RM(weight, reps) {
     if (!weight || weight <= 0) return 0;
@@ -724,15 +2029,13 @@
   }
 
   function renderStrengthSection(data, settings) {
-    const root = document.getElementById('dashboardStrengthRoot');
+    const root = document.getElementById('liftingStrengthRoot');
     if (!root) return;
 
     const meLabel = App.Storage.formatPersonLabel('Me', settings);
     const herLabel = App.Storage.formatPersonLabel('Her', settings);
-
     const personWeights = (data.weights || []).filter((w) => w.person === dashState.strengthPerson);
 
-    // Count occurrences per exercise so default dropdown picks most-logged main lift
     const exCounts = {};
     personWeights.forEach((w) => {
       const name = String(w.exercise || '').trim();
@@ -785,7 +2088,7 @@
 
       ${
         exercises.length === 0
-          ? `<p class="field-hint">No gym lifts logged yet for ${escapeHtml(App.Storage.formatPersonLabel(dashState.strengthPerson, settings))}. Log a workout in the Weights tab to see trends here.</p>`
+          ? `<p class="field-hint">No gym lifts logged yet for ${escapeHtml(App.Storage.formatPersonLabel(dashState.strengthPerson, settings))}. Log a workout on the Home tab to see trends here.</p>`
           : `
         <div class="strength-toolbar">
           <label class="field" style="flex:1;min-width:180px;">
@@ -860,7 +2163,6 @@
       });
     });
 
-    // Render Chart.js Strength Line Chart
     destroyChart('strength');
     const canvas = document.getElementById('strengthTrendChart');
     if (canvas && points.length > 0 && typeof global.Chart !== 'undefined') {
@@ -918,16 +2220,10 @@
             },
           },
           scales: {
-            x: {
-              grid: { display: false },
-              ticks: { color: colors.text, maxRotation: 40, autoSkip: true },
-            },
+            x: { grid: { display: false }, ticks: { color: colors.text, maxRotation: 40, autoSkip: true } },
             y: {
               grid: { color: colors.grid },
-              ticks: {
-                color: colors.text,
-                callback: (v) => `${Number(v).toLocaleString()} lbs`,
-              },
+              ticks: { color: colors.text, callback: (v) => `${Number(v).toLocaleString()} lbs` },
             },
           },
         },
@@ -936,356 +2232,23 @@
   }
 
   /* ==========================================================================
-     2B. GENERAL CARDIO OVERVIEW & ALL-TIME HISTORY
+     View Dispatcher
      ========================================================================== */
 
-  function renderGeneralCardioSection(data, settings) {
-    const root = document.getElementById('dashboardCardioRoot');
-    if (!root) return;
-
-    const meLabel = App.Storage.formatPersonLabel('Me', settings);
-    const herLabel = App.Storage.formatPersonLabel('Her', settings);
-    const allCardio = (data.cardio || []).slice();
-
-    // Available years from cardio rows (plus 2027/2026)
-    const cardioYearsSet = new Set();
-    allCardio.forEach((c) => {
-      const y = String(c.date || '').slice(0, 4);
-      if (/^\d{4}$/.test(y)) cardioYearsSet.add(y);
-    });
-    const cardioYears = Array.from(cardioYearsSet).sort((a, b) => b.localeCompare(a));
-
-    // Activity counts (filtered by person + year)
-    const baseFiltered = allCardio.filter((c) => {
-      if (dashState.cardioPerson !== 'All' && c.person !== dashState.cardioPerson) return false;
-      if (dashState.cardioYear !== 'ALL' && !String(c.date || '').startsWith(`${dashState.cardioYear}-`)) return false;
-      return true;
-    });
-
-    const actCounts = {};
-    baseFiltered.forEach((c) => {
-      const act = String(c.activity || 'Other').trim() || 'Other';
-      actCounts[act] = (actCounts[act] || 0) + 1;
-    });
-    const activities = Object.keys(actCounts).sort((a, b) => actCounts[b] - actCounts[a] || a.localeCompare(b));
-    if (dashState.cardioActivity !== 'ALL' && !activities.includes(dashState.cardioActivity)) {
-      dashState.cardioActivity = 'ALL';
+  function renderView(viewName, data, settings) {
+    if (viewName === 'home') {
+      renderHomeMovement(data, settings);
+    } else if (viewName === 'running') {
+      renderRunningTab(data, settings);
+    } else if (viewName === 'swimming') {
+      renderSwimmingTab(data, settings);
+    } else if (viewName === 'lifting') {
+      renderLiftingTab(data, settings);
     }
-
-    const searchQ = dashState.cardioSearch.trim().toLowerCase();
-    const filtered = baseFiltered
-      .filter((c) => {
-        if (dashState.cardioActivity !== 'ALL' && String(c.activity || 'Other').trim() !== dashState.cardioActivity) {
-          return false;
-        }
-        if (searchQ) {
-          const hay = `${c.date} ${c.activity} ${c.notes} ${c.source} ${c.person}`.toLowerCase();
-          if (!hay.includes(searchQ)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-
-    const totalSessions = filtered.length;
-    const totalMiles = filtered.reduce((sum, c) => sum + (Number(c.distanceMi) || 0), 0);
-    const totalMins = filtered.reduce((sum, c) => sum + (Number(c.durationMin) || 0), 0);
-    const totalMilesRounded = Math.round(totalMiles * 10) / 10;
-    const totalHoursRounded = Math.round((totalMins / 60) * 10) / 10;
-    const avgMins = totalSessions ? Math.round((totalMins / totalSessions) * 10) / 10 : 0;
-    const avgMiles = totalSessions ? Math.round((totalMiles / totalSessions) * 100) / 100 : 0;
-    const isSwimView = dashState.cardioActivity.toLowerCase().includes('swim');
-    const totalMeters = Math.round(totalMiles * 1609.344);
-
-    // Chart buckets: by Year when All Time spans >1 year, else by Month (Jan-Dec)
-    const yearsInFiltered = Array.from(
-      new Set(filtered.map((c) => String(c.date || '').slice(0, 4)).filter((y) => /^\d{4}$/.test(y)))
-    ).sort();
-
-    const useYearlyBuckets = dashState.cardioYear === 'ALL' && yearsInFiltered.length > 1;
-    let chartLabels = [];
-    let chartValues = [];
-    let chartCounts = [];
-
-    if (useYearlyBuckets) {
-      chartLabels = yearsInFiltered;
-      const byYear = {};
-      yearsInFiltered.forEach((y) => {
-        byYear[y] = { distance: 0, duration: 0, sessions: 0 };
-      });
-      filtered.forEach((c) => {
-        const y = String(c.date || '').slice(0, 4);
-        if (!byYear[y]) return;
-        byYear[y].distance += Number(c.distanceMi) || 0;
-        byYear[y].duration += Number(c.durationMin) || 0;
-        byYear[y].sessions += 1;
-      });
-      chartValues = yearsInFiltered.map((y) => Math.round(byYear[y][dashState.cardioMetric] * 10) / 10);
-      chartCounts = yearsInFiltered.map((y) => byYear[y].sessions);
-    } else {
-      chartLabels = MONTH_NAMES;
-      const byMonth = Array.from({ length: 12 }, () => ({ distance: 0, duration: 0, sessions: 0 }));
-      filtered.forEach((c) => {
-        const mIdx = Number(String(c.date || '').slice(5, 7)) - 1;
-        if (mIdx < 0 || mIdx > 11) return;
-        byMonth[mIdx].distance += Number(c.distanceMi) || 0;
-        byMonth[mIdx].duration += Number(c.durationMin) || 0;
-        byMonth[mIdx].sessions += 1;
-      });
-      chartValues = byMonth.map((m) => Math.round(m[dashState.cardioMetric] * 10) / 10);
-      chartCounts = byMonth.map((m) => m.sessions);
-    }
-
-    const visibleRows = filtered.slice(0, dashState.cardioLimit);
-    const hasMore = filtered.length > visibleRows.length;
-
-    root.innerHTML = `
-      <div class="card-header">
-        <div>
-          <h2 class="card-title">General Cardio Tracker</h2>
-          <p class="card-subtitle">View all uploaded Running, Swimming &amp; cardio workouts across any year.</p>
-        </div>
-
-        <div class="segmented is-compact" role="group" aria-label="General Cardio Person Filter">
-          <button type="button" class="segmented-btn ${dashState.cardioPerson === 'Me' ? 'is-active' : ''}" data-gc-person="Me">${escapeHtml(meLabel)}</button>
-          <button type="button" class="segmented-btn ${dashState.cardioPerson === 'Her' ? 'is-active' : ''}" data-gc-person="Her">${escapeHtml(herLabel)}</button>
-          <button type="button" class="segmented-btn ${dashState.cardioPerson === 'All' ? 'is-active' : ''}" data-gc-person="All">All</button>
-        </div>
-      </div>
-
-      <div class="cardio-toolbar">
-        <label class="field" style="flex:1;min-width:150px;">
-          <span class="field-label">Activity</span>
-          <select id="gcActivitySelect" class="select">
-            <option value="ALL" ${dashState.cardioActivity === 'ALL' ? 'selected' : ''}>All Cardio (${baseFiltered.length})</option>
-            ${activities
-              .map(
-                (act) =>
-                  `<option value="${escapeHtml(act)}" ${dashState.cardioActivity === act ? 'selected' : ''}>${escapeHtml(act)} (${actCounts[act]})</option>`
-              )
-              .join('')}
-          </select>
-        </label>
-
-        <label class="field" style="min-width:125px;">
-          <span class="field-label">Timeframe</span>
-          <select id="gcYearSelect" class="select">
-            <option value="ALL" ${dashState.cardioYear === 'ALL' ? 'selected' : ''}>All Time</option>
-            ${cardioYears
-              .map((y) => `<option value="${y}" ${dashState.cardioYear === y ? 'selected' : ''}>${y}</option>`)
-              .join('')}
-          </select>
-        </label>
-
-        <div class="field" style="flex:1;min-width:210px;">
-          <span class="field-label">Chart Metric</span>
-          <div class="segmented is-compact" role="group" aria-label="Cardio Chart Metric">
-            <button type="button" class="segmented-btn ${dashState.cardioMetric === 'distance' ? 'is-active' : ''}" data-gc-metric="distance">Distance</button>
-            <button type="button" class="segmented-btn ${dashState.cardioMetric === 'duration' ? 'is-active' : ''}" data-gc-metric="duration">Minutes</button>
-            <button type="button" class="segmented-btn ${dashState.cardioMetric === 'sessions' ? 'is-active' : ''}" data-gc-metric="sessions">Sessions</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="stat-grid" style="margin-top:12px;">
-        <div class="stat-tile">
-          <div class="stat-label">Workouts</div>
-          <div class="stat-value" style="color:var(--cardio-strong);">${totalSessions.toLocaleString()}</div>
-          <div class="stat-sub">${dashState.cardioYear === 'ALL' ? 'All time' : dashState.cardioYear}</div>
-        </div>
-        <div class="stat-tile">
-          <div class="stat-label">Total Distance</div>
-          <div class="stat-value">${totalMilesRounded.toLocaleString()} <span class="stat-denom">mi</span></div>
-          <div class="stat-sub">${isSwimView ? `${totalMeters.toLocaleString()} m total` : `${avgMiles} mi avg`}</div>
-        </div>
-        <div class="stat-tile">
-          <div class="stat-label">Total Time</div>
-          <div class="stat-value">${totalHoursRounded.toLocaleString()} <span class="stat-denom">hrs</span></div>
-          <div class="stat-sub">${Math.round(totalMins).toLocaleString()} total mins</div>
-        </div>
-        <div class="stat-tile">
-          <div class="stat-label">Avg Session</div>
-          <div class="stat-value">${avgMins} <span class="stat-denom">min</span></div>
-          <div class="stat-sub">${useYearlyBuckets ? 'Grouped by year below' : 'Grouped by month below'}</div>
-        </div>
-      </div>
-
-      ${
-        totalSessions > 0
-          ? `<div class="chart-wrap" style="margin-top:16px;">
-               <canvas id="generalCardioChart" aria-label="General Cardio History Chart"></canvas>
-             </div>`
-          : ''
-      }
-
-      <div class="recent-block">
-        <div class="cardio-log-header">
-          <span class="recent-header" style="margin:0;">Workout Log (${filtered.length.toLocaleString()})</span>
-          <input
-            type="search"
-            id="gcSearchInput"
-            class="input cardio-search-input"
-            placeholder="Search date, activity, or notes..."
-            value="${escapeHtml(dashState.cardioSearch)}"
-          />
-        </div>
-
-        <div class="entry-list">
-          ${
-            visibleRows.length === 0
-              ? '<div class="field-hint">No cardio workouts match these filters yet.</div>'
-              : visibleRows
-                  .map((c) => {
-                    const isSwim = String(c.activity || '').toLowerCase().includes('swim');
-                    const distText = c.distanceMi
-                      ? isSwim
-                        ? `${Math.round(c.distanceMi * 1609.344).toLocaleString()} m (${c.distanceMi} mi)`
-                        : `${c.distanceMi} mi`
-                      : '';
-                    return `
-                      <div class="entry-item">
-                        <div class="entry-main">
-                          <div class="entry-title">
-                            ${escapeHtml(c.activity)}${distText ? ' — ' + escapeHtml(distText) : ''} (${c.durationMin} min)
-                          </div>
-                          <div class="entry-meta">
-                            ${escapeHtml(c.date)} • ${escapeHtml(App.Storage.formatPersonLabel(c.person, settings))}${c.pace ? ' • ' + escapeHtml(c.pace) : ''}${c.notes ? ' • ' + escapeHtml(c.notes) : ''}
-                          </div>
-                        </div>
-                        <span class="badge ${c.source === 'Watch' ? 'badge-cardio' : ''}">${c.source === 'Watch' ? '⌚ Watch' : 'Manual'}</span>
-                      </div>
-                    `;
-                  })
-                  .join('')
-          }
-        </div>
-
-        ${
-          hasMore
-            ? `<div class="cardio-more-row">
-                 <button type="button" id="gcShowMoreBtn" class="btn btn-secondary">Show 25 More (${visibleRows.length} of ${filtered.length})</button>
-                 <button type="button" id="gcShowAllBtn" class="btn btn-ghost">Show All (${filtered.length})</button>
-               </div>`
-            : ''
-        }
-      </div>
-    `;
-
-    root.querySelectorAll('[data-gc-person]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        dashState.cardioPerson = btn.getAttribute('data-gc-person');
-        dashState.cardioLimit = 25;
-        renderGeneralCardioSection(data, settings);
-      });
-    });
-
-    root.querySelector('#gcActivitySelect')?.addEventListener('change', (e) => {
-      dashState.cardioActivity = e.target.value;
-      dashState.cardioLimit = 25;
-      renderGeneralCardioSection(data, settings);
-    });
-
-    root.querySelector('#gcYearSelect')?.addEventListener('change', (e) => {
-      dashState.cardioYear = e.target.value;
-      dashState.cardioLimit = 25;
-      renderGeneralCardioSection(data, settings);
-    });
-
-    root.querySelectorAll('[data-gc-metric]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        dashState.cardioMetric = btn.getAttribute('data-gc-metric');
-        renderGeneralCardioSection(data, settings);
-      });
-    });
-
-    root.querySelector('#gcSearchInput')?.addEventListener('input', (e) => {
-      dashState.cardioSearch = e.target.value;
-      dashState.cardioLimit = 25;
-      renderGeneralCardioSection(data, settings);
-      const nextInput = root.querySelector('#gcSearchInput');
-      if (nextInput) {
-        nextInput.focus();
-        nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length);
-      }
-    });
-
-    root.querySelector('#gcShowMoreBtn')?.addEventListener('click', () => {
-      dashState.cardioLimit += 25;
-      renderGeneralCardioSection(data, settings);
-    });
-
-    root.querySelector('#gcShowAllBtn')?.addEventListener('click', () => {
-      dashState.cardioLimit = filtered.length;
-      renderGeneralCardioSection(data, settings);
-    });
-
-    destroyChart('cardio');
-    const canvas = document.getElementById('generalCardioChart');
-    if (canvas && totalSessions > 0 && typeof global.Chart !== 'undefined') {
-      const colors = getChartColors();
-      const unitMap = { distance: ' mi', duration: ' min', sessions: ' workouts' };
-      const unit = unitMap[dashState.cardioMetric] || '';
-
-      dashState.charts.cardio = new global.Chart(canvas.getContext('2d'), {
-        type: 'bar',
-        data: {
-          labels: chartLabels,
-          datasets: [
-            {
-              label: dashState.cardioMetric,
-              data: chartValues,
-              backgroundColor: 'rgba(14, 165, 233, 0.82)',
-              hoverBackgroundColor: '#0284c7',
-              borderRadius: 6,
-              maxBarThickness: 38,
-            },
-          ],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              backgroundColor: colors.tooltipBg,
-              callbacks: {
-                label: (ctx) => {
-                  const idx = ctx.dataIndex;
-                  const val = ctx.parsed.y;
-                  if (dashState.cardioMetric === 'sessions') {
-                    return `${val} workouts`;
-                  }
-                  return `${val.toLocaleString()}${unit} (${chartCounts[idx]} workouts)`;
-                },
-              },
-            },
-          },
-          scales: {
-            x: {
-              grid: { display: false },
-              ticks: { color: colors.text, font: { size: 11, weight: '600' } },
-            },
-            y: {
-              beginAtZero: true,
-              grid: { color: colors.grid },
-              ticks: {
-                color: colors.text,
-                callback: (v) => `${Number(v).toLocaleString()}${dashState.cardioMetric === 'sessions' ? '' : unit}`,
-              },
-            },
-          },
-        },
-      });
-    }
-  }
-
-  function render(data, settings) {
-    renderMovementSection(data, settings);
-    renderRacePrepSection(data, settings);
-    renderGeneralCardioSection(data, settings);
-    renderStrengthSection(data, settings);
   }
 
   App.Dashboard = {
-    render,
+    renderView,
+    render: (data, settings) => renderView(App.State.view || 'home', data, settings),
   };
 })(window);

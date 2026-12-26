@@ -26,6 +26,7 @@
       herLabel: 'Her',
       gymDurationCredit: 45,
       dailyGoalMinutes: 30,
+      annualRunGoalMiles: 500,
       theme: 'system',
       races: [
         {

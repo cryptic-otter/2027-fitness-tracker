@@ -56,45 +56,57 @@
     ];
 
     const cardio = [
+      // Late 2026 baseline runs & swims (for multi-year comparison in Demo Mode)
+      { date: '2026-01-12', person: 'Me', activity: 'Run', durationMin: 40, distanceMi: 4.1, pace: '9:45 /mi', elevationFt: 165, source: 'Watch', notes: 'Winter base miles' },
+      { date: '2026-02-08', person: 'Me', activity: 'Run', durationMin: 52, distanceMi: 5.5, pace: '9:27 /mi', elevationFt: 240, source: 'Watch', notes: 'Park hills' },
+      { date: '2026-03-14', person: 'Me', activity: 'Run', durationMin: 60, distanceMi: 6.4, pace: '9:23 /mi', elevationFt: 295, source: 'Watch', notes: 'Spring build' },
+      { date: '2026-09-09', person: 'Me', activity: 'Swim', durationMin: 19.2, distanceMi: 0.51, pace: '2:20 /100m', elevationFt: 0, source: 'Watch', notes: '825 m swim • Pool' },
+
       // January 2027 runs & cardio
-      { date: '2027-01-01', person: 'Me', activity: 'Run', durationMin: 34, distanceMi: 3.5, pace: '9:43 /mi', source: 'Watch', notes: 'New Year shakeout run' },
-      { date: '2027-01-03', person: 'Me', activity: 'Run', durationMin: 46, distanceMi: 5.0, pace: '9:12 /mi', source: 'Watch', notes: 'Easy aerobic base' },
-      { date: '2027-01-05', person: 'Me', activity: 'Treadmill Run', durationMin: 32, distanceMi: 3.5, pace: '9:09 /mi', source: 'Manual', notes: 'Cold rain outside' },
-      { date: '2027-01-09', person: 'Me', activity: 'Run', durationMin: 56, distanceMi: 6.0, pace: '9:20 /mi', source: 'Watch', notes: 'Weekend long run' },
-      { date: '2027-01-12', person: 'Me', activity: 'Run', durationMin: 38, distanceMi: 4.2, pace: '9:03 /mi', source: 'Watch', notes: 'Tempo middle 2 miles' },
-      { date: '2027-01-16', person: 'Me', activity: 'Run', durationMin: 66, distanceMi: 7.0, pace: '9:26 /mi', source: 'Watch', notes: 'River trail loop' },
-      { date: '2027-01-19', person: 'Me', activity: 'Run', durationMin: 36, distanceMi: 4.0, pace: '9:00 /mi', source: 'Watch', notes: 'Negative splits' },
-      { date: '2027-01-23', person: 'Me', activity: 'Run', durationMin: 74, distanceMi: 8.0, pace: '9:15 /mi', source: 'Watch', notes: 'Tested gel at mile 5' },
-      { date: '2027-01-26', person: 'Me', activity: 'Treadmill Run', durationMin: 35, distanceMi: 4.0, pace: '8:45 /mi', source: 'Manual', notes: 'Speed intervals' },
-      { date: '2027-01-30', person: 'Me', activity: 'Run', durationMin: 64, distanceMi: 7.0, pace: '9:09 /mi', source: 'Watch', notes: 'Cutback week long run' },
+      { date: '2027-01-01', person: 'Me', activity: 'Run', durationMin: 34, distanceMi: 3.5, pace: '9:43 /mi', elevationFt: 145, source: 'Watch', notes: 'New Year shakeout run' },
+      { date: '2027-01-03', person: 'Me', activity: 'Run', durationMin: 46, distanceMi: 5.0, pace: '9:12 /mi', elevationFt: 215, source: 'Watch', notes: 'Easy aerobic base' },
+      { date: '2027-01-05', person: 'Me', activity: 'Treadmill Run', durationMin: 32, distanceMi: 3.5, pace: '9:09 /mi', elevationFt: 45, source: 'Manual', notes: 'Cold rain outside' },
+      { date: '2027-01-07', person: 'Me', activity: 'Swim', durationMin: 28, distanceMi: 0.75, pace: '2:19 /100m', elevationFt: 0, source: 'Watch', notes: '1200 m lap swim' },
+      { date: '2027-01-09', person: 'Me', activity: 'Run', durationMin: 56, distanceMi: 6.0, pace: '9:20 /mi', elevationFt: 310, source: 'Watch', notes: 'Weekend long run' },
+      { date: '2027-01-12', person: 'Me', activity: 'Run', durationMin: 38, distanceMi: 4.2, pace: '9:03 /mi', elevationFt: 185, source: 'Watch', notes: 'Tempo middle 2 miles' },
+      { date: '2027-01-16', person: 'Me', activity: 'Run', durationMin: 66, distanceMi: 7.0, pace: '9:26 /mi', elevationFt: 420, source: 'Watch', notes: 'River trail loop' },
+      { date: '2027-01-19', person: 'Me', activity: 'Run', durationMin: 36, distanceMi: 4.0, pace: '9:00 /mi', elevationFt: 160, source: 'Watch', notes: 'Negative splits' },
+      { date: '2027-01-21', person: 'Me', activity: 'Swim', durationMin: 32, distanceMi: 0.93, pace: '2:08 /100m', elevationFt: 0, source: 'Watch', notes: '1500 m steady freestyle' },
+      { date: '2027-01-23', person: 'Me', activity: 'Run', durationMin: 74, distanceMi: 8.0, pace: '9:15 /mi', elevationFt: 390, source: 'Watch', notes: 'Tested gel at mile 5' },
+      { date: '2027-01-26', person: 'Me', activity: 'Treadmill Run', durationMin: 35, distanceMi: 4.0, pace: '8:45 /mi', elevationFt: 60, source: 'Manual', notes: 'Speed intervals' },
+      { date: '2027-01-30', person: 'Me', activity: 'Run', durationMin: 64, distanceMi: 7.0, pace: '9:09 /mi', elevationFt: 340, source: 'Watch', notes: 'Cutback week long run' },
 
-      // February 2027 runs (Philly Love Run build)
-      { date: '2027-02-02', person: 'Me', activity: 'Run', durationMin: 42, distanceMi: 4.8, pace: '8:45 /mi', source: 'Watch', notes: 'Threshold cruise miles' },
-      { date: '2027-02-06', person: 'Me', activity: 'Run', durationMin: 82, distanceMi: 9.0, pace: '9:07 /mi', source: 'Watch', notes: 'Strong finish' },
-      { date: '2027-02-09', person: 'Me', activity: 'Run', durationMin: 44, distanceMi: 5.0, pace: '8:48 /mi', source: 'Watch', notes: 'Crisp morning miles' },
-      { date: '2027-02-13', person: 'Me', activity: 'Run', durationMin: 92, distanceMi: 10.0, pace: '9:12 /mi', source: 'Watch', notes: 'Double digits!' },
-      { date: '2027-02-16', person: 'Me', activity: 'Cycling', durationMin: 40, distanceMi: 11.2, pace: '3:34 /mi', source: 'Watch', notes: 'Active recovery spin' },
-      { date: '2027-02-20', person: 'Me', activity: 'Run', durationMin: 99, distanceMi: 11.0, pace: '9:00 /mi', source: 'Watch', notes: 'Philly race pace last 3 mi' },
-      { date: '2027-02-23', person: 'Me', activity: 'Run', durationMin: 43, distanceMi: 5.0, pace: '8:36 /mi', source: 'Watch', notes: 'Feeling fast' },
-      { date: '2027-02-27', person: 'Me', activity: 'Run', durationMin: 72, distanceMi: 8.0, pace: '9:00 /mi', source: 'Watch', notes: 'Steady aerobic' },
+      // February 2027 runs & swims
+      { date: '2027-02-02', person: 'Me', activity: 'Run', durationMin: 42, distanceMi: 4.8, pace: '8:45 /mi', elevationFt: 205, source: 'Watch', notes: 'Threshold cruise miles' },
+      { date: '2027-02-04', person: 'Me', activity: 'Swim', durationMin: 35, distanceMi: 1.03, pace: '2:07 /100m', elevationFt: 0, source: 'Watch', notes: '1650 m endurance set' },
+      { date: '2027-02-06', person: 'Me', activity: 'Run', durationMin: 82, distanceMi: 9.0, pace: '9:07 /mi', elevationFt: 485, source: 'Watch', notes: 'Strong finish' },
+      { date: '2027-02-09', person: 'Me', activity: 'Run', durationMin: 44, distanceMi: 5.0, pace: '8:48 /mi', elevationFt: 230, source: 'Watch', notes: 'Crisp morning miles' },
+      { date: '2027-02-13', person: 'Me', activity: 'Run', durationMin: 92, distanceMi: 10.0, pace: '9:12 /mi', elevationFt: 560, source: 'Watch', notes: 'Double digits!' },
+      { date: '2027-02-16', person: 'Me', activity: 'Cycling', durationMin: 40, distanceMi: 11.2, pace: '3:34 /mi', elevationFt: 310, source: 'Watch', notes: 'Active recovery spin' },
+      { date: '2027-02-18', person: 'Me', activity: 'Swim', durationMin: 26, distanceMi: 0.78, pace: '2:05 /100m', elevationFt: 0, source: 'Watch', notes: '1250 m pull buoy + intervals' },
+      { date: '2027-02-20', person: 'Me', activity: 'Run', durationMin: 99, distanceMi: 11.0, pace: '9:00 /mi', elevationFt: 615, source: 'Watch', notes: 'Race pace last 3 mi' },
+      { date: '2027-02-23', person: 'Me', activity: 'Run', durationMin: 43, distanceMi: 5.0, pace: '8:36 /mi', elevationFt: 225, source: 'Watch', notes: 'Feeling fast' },
+      { date: '2027-02-27', person: 'Me', activity: 'Run', durationMin: 72, distanceMi: 8.0, pace: '9:00 /mi', elevationFt: 410, source: 'Watch', notes: 'Steady aerobic' },
 
-      // March 2027 runs (Peak & taper for Philly Love Run)
-      { date: '2027-03-02', person: 'Me', activity: 'Run', durationMin: 45, distanceMi: 5.2, pace: '8:39 /mi', source: 'Watch', notes: 'Goal pace rehearsal' },
-      { date: '2027-03-06', person: 'Me', activity: 'Run', durationMin: 108, distanceMi: 12.0, pace: '9:00 /mi', source: 'Watch', notes: 'Peak long run before taper!' },
-      { date: '2027-03-09', person: 'Me', activity: 'Run', durationMin: 36, distanceMi: 4.2, pace: '8:34 /mi', source: 'Watch', notes: 'Strides at the end' },
-      { date: '2027-03-13', person: 'Me', activity: 'Run', durationMin: 70, distanceMi: 8.0, pace: '8:45 /mi', source: 'Watch', notes: 'Taper long run' },
-      { date: '2027-03-16', person: 'Me', activity: 'Run', durationMin: 34, distanceMi: 4.0, pace: '8:30 /mi', source: 'Watch', notes: 'Legs feel fresh' },
+      // March 2027 runs & swims
+      { date: '2027-03-02', person: 'Me', activity: 'Run', durationMin: 45, distanceMi: 5.2, pace: '8:39 /mi', elevationFt: 260, source: 'Watch', notes: 'Goal pace rehearsal' },
+      { date: '2027-03-04', person: 'Me', activity: 'Swim', durationMin: 30, distanceMi: 0.93, pace: '2:00 /100m', elevationFt: 0, source: 'Watch', notes: '1500 m strong pacing' },
+      { date: '2027-03-06', person: 'Me', activity: 'Run', durationMin: 108, distanceMi: 12.0, pace: '9:00 /mi', elevationFt: 690, source: 'Watch', notes: 'Peak long run!' },
+      { date: '2027-03-09', person: 'Me', activity: 'Run', durationMin: 36, distanceMi: 4.2, pace: '8:34 /mi', elevationFt: 175, source: 'Watch', notes: 'Strides at the end' },
+      { date: '2027-03-13', person: 'Me', activity: 'Run', durationMin: 70, distanceMi: 8.0, pace: '8:45 /mi', elevationFt: 380, source: 'Watch', notes: 'Taper long run' },
+      { date: '2027-03-16', person: 'Me', activity: 'Run', durationMin: 34, distanceMi: 4.0, pace: '8:30 /mi', elevationFt: 150, source: 'Watch', notes: 'Legs feel fresh' },
 
       // Her cardio sessions
-      { date: '2027-01-03', person: 'Her', activity: 'Run', durationMin: 32, distanceMi: 3.1, pace: '10:19 /mi', source: 'Watch', notes: 'Easy 5K' },
-      { date: '2027-01-10', person: 'Her', activity: 'Run', durationMin: 38, distanceMi: 3.8, pace: '10:00 /mi', source: 'Watch', notes: 'Park loop' },
-      { date: '2027-01-17', person: 'Her', activity: 'Cycling', durationMin: 45, distanceMi: 10.5, pace: '4:17 /mi', source: 'Manual', notes: 'Spin class' },
-      { date: '2027-01-24', person: 'Her', activity: 'Run', durationMin: 42, distanceMi: 4.2, pace: '10:00 /mi', source: 'Watch', notes: 'Sunny Sunday run' },
-      { date: '2027-02-07', person: 'Her', activity: 'Run', durationMin: 48, distanceMi: 4.8, pace: '10:00 /mi', source: 'Watch', notes: 'Longest run of the year' },
-      { date: '2027-02-14', person: 'Her', activity: 'Run', durationMin: 35, distanceMi: 3.5, pace: '10:00 /mi', source: 'Watch', notes: 'Valentine 5K+' },
-      { date: '2027-02-21', person: 'Her', activity: 'Run', durationMin: 50, distanceMi: 5.0, pace: '10:00 /mi', source: 'Watch', notes: 'Hit 5 miles!' },
-      { date: '2027-03-07', person: 'Her', activity: 'Run', durationMin: 52, distanceMi: 5.3, pace: '9:49 /mi', source: 'Watch', notes: 'Sub-10 pace!' },
-      { date: '2027-03-14', person: 'Her', activity: 'Run', durationMin: 40, distanceMi: 4.1, pace: '9:45 /mi', source: 'Watch', notes: 'Great energy' },
+      { date: '2027-01-03', person: 'Her', activity: 'Run', durationMin: 32, distanceMi: 3.1, pace: '10:19 /mi', elevationFt: 130, source: 'Watch', notes: 'Easy 5K' },
+      { date: '2027-01-10', person: 'Her', activity: 'Run', durationMin: 38, distanceMi: 3.8, pace: '10:00 /mi', elevationFt: 165, source: 'Watch', notes: 'Park loop' },
+      { date: '2027-01-17', person: 'Her', activity: 'Cycling', durationMin: 45, distanceMi: 10.5, pace: '4:17 /mi', elevationFt: 280, source: 'Manual', notes: 'Spin class' },
+      { date: '2027-01-24', person: 'Her', activity: 'Run', durationMin: 42, distanceMi: 4.2, pace: '10:00 /mi', elevationFt: 195, source: 'Watch', notes: 'Sunny Sunday run' },
+      { date: '2027-02-07', person: 'Her', activity: 'Run', durationMin: 48, distanceMi: 4.8, pace: '10:00 /mi', elevationFt: 220, source: 'Watch', notes: 'Longest run of the year' },
+      { date: '2027-02-14', person: 'Her', activity: 'Run', durationMin: 35, distanceMi: 3.5, pace: '10:00 /mi', elevationFt: 140, source: 'Watch', notes: 'Valentine 5K+' },
+      { date: '2027-02-21', person: 'Her', activity: 'Run', durationMin: 50, distanceMi: 5.0, pace: '10:00 /mi', elevationFt: 245, source: 'Watch', notes: 'Hit 5 miles!' },
+      { date: '2027-03-07', person: 'Her', activity: 'Run', durationMin: 52, distanceMi: 5.3, pace: '9:49 /mi', elevationFt: 270, source: 'Watch', notes: 'Sub-10 pace!' },
+      { date: '2027-03-14', person: 'Her', activity: 'Run', durationMin: 40, distanceMi: 4.1, pace: '9:45 /mi', elevationFt: 180, source: 'Watch', notes: 'Great energy' },
+      { date: '2027-03-15', person: 'Her', activity: 'Swim', durationMin: 25, distanceMi: 0.62, pace: '2:30 /100m', elevationFt: 0, source: 'Manual', notes: '1000 m easy laps' },
     ];
 
     const supplemental = [
