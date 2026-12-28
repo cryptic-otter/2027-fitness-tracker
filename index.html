@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#10b981" />
+  <meta name="theme-color" content="#254441" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>2027 Fitness &amp; Movement Tracker</title>
@@ -21,19 +21,21 @@
       <div class="brand">
         <img src="./assets/icon.svg" alt="" class="brand-mark" />
         <div class="brand-text">
-          <h1 class="brand-title">2027 Movement Tracker</h1>
-          <p class="brand-subtitle">Home • Running • Swimming • Lifting</p>
+          <h1 class="brand-title">2027 Tracker</h1>
+          <p class="brand-subtitle">Running • Swimming • Lifting</p>
         </div>
       </div>
 
       <nav class="desktop-nav" aria-label="Primary">
-        <button type="button" class="desktop-nav-btn is-active" data-view="home">Home</button>
-        <button type="button" class="desktop-nav-btn" data-view="running">Running</button>
+        <button type="button" class="desktop-nav-btn is-active" data-view="running">Running</button>
         <button type="button" class="desktop-nav-btn" data-view="swimming">Swimming</button>
         <button type="button" class="desktop-nav-btn" data-view="lifting">Lifting</button>
       </nav>
 
       <div class="header-actions">
+        <button type="button" id="logExercisesBtn" class="btn log-cta-btn" data-view="home">
+          + Log Exercises
+        </button>
         <span id="syncStatusPill" class="status-pill is-demo" title="Current data source">
           <span class="status-dot" aria-hidden="true"></span>
           <span id="syncStatusText">Demo Mode</span>
@@ -66,8 +68,8 @@
       <button type="button" id="bannerSettingsBtn" class="btn btn-ghost">Connect Sheet</button>
     </div>
 
-    <!-- VIEW 1: HOME (Quick Log + All-Activity Daily Movement Heatmap) -->
-    <section id="view-home" class="view-section" aria-label="Home">
+    <!-- VIEW 1: LOG EXERCISES (Quick Log + All-Activity Daily Movement Heatmap) -->
+    <section id="view-home" class="view-section hidden" aria-label="Log Exercises">
       <div class="segmented" role="tablist" aria-label="Workout Type">
         <button type="button" class="segmented-btn is-active" role="tab" aria-selected="true" data-log-tab="weights">
           🏋️ Weights
@@ -117,8 +119,8 @@
       <div class="card" id="homeMovementRoot"></div>
     </section>
 
-    <!-- VIEW 2: RUNNING DASHBOARD -->
-    <section id="view-running" class="view-section hidden" aria-label="Running Dashboard">
+    <!-- VIEW 2: RUNNING DASHBOARD (Default Startup Page) -->
+    <section id="view-running" class="view-section" aria-label="Running Dashboard">
       <div class="card" id="runningFilterBarRoot"></div>
       <div class="card" id="runningHeatmapRoot"></div>
       <div class="card" id="runningProgressRoot"></div>
@@ -141,16 +143,9 @@
     </section>
   </main>
 
-  <!-- Mobile Bottom Navigation (4 Tabs) -->
+  <!-- Mobile Bottom Navigation (3 Dashboard Tabs; Log Exercises is in top header) -->
   <nav class="mobile-nav" aria-label="Mobile Navigation">
-    <button type="button" class="mobile-nav-btn is-active" data-view="home">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 10.5 12 3l9 7.5" />
-        <path d="M5 10v10h14V10" />
-      </svg>
-      <span>Home</span>
-    </button>
-    <button type="button" class="mobile-nav-btn" data-view="running">
+    <button type="button" class="mobile-nav-btn is-active" data-view="running">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="13" cy="4" r="2" />
         <path d="M7 21l3-6 2 2 3 4" />

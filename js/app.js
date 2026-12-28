@@ -10,7 +10,7 @@
   const VIEWS = ['home', 'running', 'swimming', 'lifting'];
 
   const state = {
-    view: 'home',
+    view: 'running',
     logTab: 'weights',
     settings: null,
     data: { weights: [], cardio: [], supplemental: [] },
@@ -71,7 +71,7 @@
   }
 
   function setView(viewName) {
-    const target = VIEWS.includes(viewName) ? viewName : 'home';
+    const target = VIEWS.includes(viewName) ? viewName : 'running';
     state.view = target;
 
     VIEWS.forEach((v) => {

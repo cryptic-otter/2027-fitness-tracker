@@ -12,7 +12,8 @@
   const App = (global.FitnessApp = global.FitnessApp || {});
 
   const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const YEAR_PALETTE = ['#f97316', '#0ea5e9', '#10b981', '#8b5cf6', '#ec4899', '#eab308'];
+  const YEAR_PALETTE_DARK = ['#efea5a', '#a7e2e3', '#66b8b9', '#d6d040', '#84d0c7', '#f5f299'];
+  const YEAR_PALETTE_LIGHT = ['#254441', '#2c888c', '#b8b118', '#4d8f8a', '#6eb8ba', '#3e6e6a'];
 
   const dashState = {
     // Home (All Activity)
@@ -120,9 +121,20 @@
   function getChartColors() {
     const dark = isDarkMode();
     return {
-      text: dark ? '#cbd5e1' : '#475569',
-      grid: dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)',
-      tooltipBg: '#0f172a',
+      text: dark ? '#b5d6d6' : '#254441',
+      grid: dark ? 'rgba(167, 226, 227, 0.14)' : 'rgba(37, 68, 65, 0.1)',
+      tooltipBg: '#172b29',
+      primaryBar: dark ? 'rgba(239, 234, 90, 0.88)' : 'rgba(37, 68, 65, 0.88)',
+      primaryHover: dark ? '#efea5a' : '#254441',
+      secondaryLine: dark ? '#a7e2e3' : '#358e91',
+      elevBar: dark ? 'rgba(167, 226, 227, 0.85)' : 'rgba(53, 142, 145, 0.82)',
+      elevHover: dark ? '#a7e2e3' : '#254441',
+      swimBar: dark ? 'rgba(167, 226, 227, 0.88)' : 'rgba(62, 152, 155, 0.85)',
+      swimHover: dark ? '#efea5a' : '#254441',
+      strengthLine: dark ? '#efea5a' : '#254441',
+      strengthFillTop: dark ? 'rgba(239, 234, 90, 0.28)' : 'rgba(167, 226, 227, 0.45)',
+      strengthFillBot: dark ? 'rgba(239, 234, 90, 0.01)' : 'rgba(167, 226, 227, 0.02)',
+      yearPalette: dark ? YEAR_PALETTE_DARK : YEAR_PALETTE_LIGHT,
     };
   }
 
@@ -562,8 +574,8 @@
       rows: filteredRuns,
       allSportRows: allRunsForPerson,
       isSwim: false,
-      accentRgba: 'rgba(249, 115, 22, 0.82)',
-      accentHover: '#ea580c',
+      accentRgba: getChartColors().primaryBar,
+      accentHover: getChartColors().primaryHover,
       accentTextVar: 'var(--race-strong)',
       badgeClass: 'badge-race',
       metric: dashState.runTrackerMetric,
@@ -758,9 +770,9 @@
           <span>Tap any square for run details</span>
           <div class="legend-swatches">
             <span>0</span><span class="legend-box" style="background:var(--hm-0)"></span>
-            <span>&lt;3 mi</span><span class="legend-box" style="background:#fb923c;opacity:0.55"></span>
-            <span>3–7 mi</span><span class="legend-box" style="background:#fb923c"></span>
-            <span>7+ mi</span><span class="legend-box" style="background:#ea580c"></span>
+            <span>&lt;3 mi</span><span class="legend-box" style="background:#a7e2e3;opacity:0.65"></span>
+            <span>3–7 mi</span><span class="legend-box" style="background:#a7e2e3"></span>
+            <span>7+ mi</span><span class="legend-box" style="background:#efea5a"></span>
           </div>
         </div>
         <div id="runHeatmapDayDetail" class="day-detail-box">${renderRunDayBox(activeDate)}</div>
@@ -850,7 +862,7 @@
             ${goalYearMiles.toLocaleString()} <span class="stat-denom">/ ${goalMiles.toLocaleString()} mi</span>
           </div>
           <div class="progress-track" style="height:12px;">
-            <div class="progress-fill" style="width:${goalPct}%;background:linear-gradient(90deg,var(--race),#fb923c);"></div>
+            <div class="progress-fill" style="width:${goalPct}%;background:linear-gradient(90deg,var(--frosted),var(--banana));"></div>
           </div>
           <div class="stat-sub" style="margin-top:8px;">
             ${goalYearMiles >= goalMiles
@@ -929,7 +941,7 @@
           runningSum += val;
           return Math.round(runningSum * 10) / 10;
         });
-        const color = YEAR_PALETTE[idx % YEAR_PALETTE.length];
+        const color = colors.yearPalette[idx % colors.yearPalette.length];
         return {
           label: String(y),
           data: cum,
@@ -1150,8 +1162,8 @@
               label: 'Distance (mi)',
               data: initial.miles,
               yAxisID: 'y',
-              backgroundColor: 'rgba(249, 115, 22, 0.78)',
-              hoverBackgroundColor: '#ea580c',
+              backgroundColor: colors.primaryBar,
+              hoverBackgroundColor: colors.primaryHover,
               borderRadius: 6,
               maxBarThickness: 34,
             },
@@ -1160,8 +1172,8 @@
               label: 'Runs (#)',
               data: initial.freq,
               yAxisID: 'y1',
-              borderColor: '#10b981',
-              backgroundColor: '#10b981',
+              borderColor: colors.secondaryLine,
+              backgroundColor: colors.secondaryLine,
               borderWidth: 2.5,
               tension: 0.3,
               pointRadius: 4,
@@ -1189,7 +1201,7 @@
               position: 'right',
               beginAtZero: true,
               grid: { drawOnChartArea: false },
-              ticks: { color: '#10b981', precision: 0, callback: (v) => `${v} runs` },
+              ticks: { color: colors.secondaryLine, precision: 0, callback: (v) => `${v} runs` },
             },
           },
         },
@@ -1304,7 +1316,7 @@
     if (canvas && totalPoints > 0 && typeof global.Chart !== 'undefined') {
       const colors = getChartColors();
       const datasets = years.map((yr, idx) => {
-        const col = YEAR_PALETTE[idx % YEAR_PALETTE.length];
+        const col = colors.yearPalette[idx % colors.yearPalette.length];
         return {
           label: yr,
           data: byYear[yr],
@@ -1434,8 +1446,8 @@
               {
                 label: 'Elevation Gain vs. Distance',
                 data: pts,
-                backgroundColor: 'rgba(16, 185, 129, 0.78)',
-                borderColor: '#059669',
+                backgroundColor: colors.elevBar,
+                borderColor: colors.elevHover,
                 pointRadius: 5,
                 pointHoverRadius: 7,
               },
@@ -1501,8 +1513,8 @@
               {
                 label: 'Elevation Gain (ft)',
                 data: series.map((v) => Math.round(v)),
-                backgroundColor: 'rgba(16, 185, 129, 0.8)',
-                hoverBackgroundColor: '#059669',
+                backgroundColor: colors.elevBar,
+                hoverBackgroundColor: colors.elevHover,
                 borderRadius: 6,
                 maxBarThickness: 34,
               },
@@ -1559,8 +1571,8 @@
       rows: trackerSwims,
       allSportRows: personSwims,
       isSwim: true,
-      accentRgba: 'rgba(14, 165, 233, 0.82)',
-      accentHover: '#0284c7',
+      accentRgba: getChartColors().swimBar,
+      accentHover: getChartColors().swimHover,
       accentTextVar: 'var(--cardio-strong)',
       badgeClass: 'badge-cardio',
       metric: dashState.swimTrackerMetric,
@@ -1692,9 +1704,9 @@
           <span>Tap any square for swim details</span>
           <div class="legend-swatches">
             <span>0</span><span class="legend-box" style="background:var(--hm-0)"></span>
-            <span>&lt;800m</span><span class="legend-box" style="background:#38bdf8;opacity:0.55"></span>
-            <span>800–1500m</span><span class="legend-box" style="background:#38bdf8"></span>
-            <span>1500m+</span><span class="legend-box" style="background:#0284c7"></span>
+            <span>&lt;800m</span><span class="legend-box" style="background:#336a6b"></span>
+            <span>800–1500m</span><span class="legend-box" style="background:#6cbec0"></span>
+            <span>1500m+</span><span class="legend-box" style="background:#a7e2e3"></span>
           </div>
         </div>
         <div id="swimHeatmapDayDetail" class="day-detail-box">${renderSwimDayBox(activeDate)}</div>
@@ -2170,9 +2182,9 @@
           <span>Tap any square for lift details</span>
           <div class="legend-swatches">
             <span>Rest</span><span class="legend-box" style="background:var(--hm-0)"></span>
-            <span>1 lift</span><span class="legend-box" style="background:#818cf8;opacity:0.55"></span>
-            <span>2 lifts</span><span class="legend-box" style="background:#818cf8"></span>
-            <span>3+ lifts</span><span class="legend-box" style="background:#4f46e5"></span>
+            <span>1 lift</span><span class="legend-box" style="background:#3d7570"></span>
+            <span>2 lifts</span><span class="legend-box" style="background:#a7e2e3"></span>
+            <span>3+ lifts</span><span class="legend-box" style="background:#efea5a"></span>
           </div>
         </div>
         <div id="liftHeatmapDayDetail" class="day-detail-box">${renderLiftDayBox(activeDate)}</div>
@@ -2357,8 +2369,8 @@
       const series = points.map((p) => p[dashState.strengthMetric]);
       const ctx = canvas.getContext('2d');
       const gradient = ctx.createLinearGradient(0, 0, 0, 240);
-      gradient.addColorStop(0, 'rgba(99, 102, 241, 0.28)');
-      gradient.addColorStop(1, 'rgba(99, 102, 241, 0.01)');
+      gradient.addColorStop(0, colors.strengthFillTop);
+      gradient.addColorStop(1, colors.strengthFillBot);
 
       dashState.charts.strength = new global.Chart(ctx, {
         type: 'line',
@@ -2368,15 +2380,15 @@
             {
               label: metricLabels[dashState.strengthMetric],
               data: series,
-              borderColor: '#6366f1',
+              borderColor: colors.strengthLine,
               backgroundColor: gradient,
               fill: true,
               tension: 0.3,
               borderWidth: 3,
               pointRadius: 5,
               pointHoverRadius: 7,
-              pointBackgroundColor: '#6366f1',
-              pointBorderColor: '#ffffff',
+              pointBackgroundColor: colors.strengthLine,
+              pointBorderColor: '#254441',
               pointBorderWidth: 2,
             },
           ],
@@ -2431,6 +2443,6 @@
 
   App.Dashboard = {
     renderView,
-    render: (data, settings) => renderView(App.State.view || 'home', data, settings),
+    render: (data, settings) => renderView(App.State.view || 'running', data, settings),
   };
 })(window);
