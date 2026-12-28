@@ -26,6 +26,7 @@
 
     // Running Tab
     runPerson: 'All', // 'Me' | 'Her' | 'All'
+    runHeatmapYear: null,
     runHeatmapSelectedDate: null,
     runProgressYear: null,
     runScatterDist: 'ALL', // 'ALL' | '<5' | '5-8' | '8-12' | '12-16' | '16+'
@@ -1053,13 +1054,15 @@
     const runWin = resolveRangeWindow('runPeriod', dashState.runPerson, runTimeline, null);
 
     const filteredRuns = filterRowsByYM(allRunsForPerson, runWin.startYM, runWin.endYM);
-    const heatmapYear = getLatestDataYear(filteredRuns.length ? filteredRuns : allRunsForPerson, 2027);
 
+    if (!dashState.runHeatmapYear || !runYears.includes(Number(dashState.runHeatmapYear))) {
+      dashState.runHeatmapYear = getLatestDataYear(allRunsForPerson.length ? allRunsForPerson : allRunsAny, 2027);
+    }
     if (!dashState.runProgressYear || !runYears.includes(Number(dashState.runProgressYear))) {
       dashState.runProgressYear = getLatestDataYear(allRunsForPerson.length ? allRunsForPerson : allRunsAny, 2027);
     }
 
-    renderRunningHeatmap(allRunsForPerson, heatmapYear);
+    renderRunningHeatmap(allRunsForPerson, runYears);
     renderRunningFilterBar(filteredRuns, runTimeline, runWin, data, settings);
     renderRunningProgressGraphics(allRunsForPerson, runYears, data, settings);
     renderRunningMonthlyFreq(allRunsForPerson);
@@ -1140,9 +1143,11 @@
     });
   }
 
-  function renderRunningHeatmap(allRunsForPerson, year) {
+  function renderRunningHeatmap(allRunsForPerson, runYears) {
     const root = document.getElementById('runningHeatmapRoot');
     if (!root) return;
+
+    const year = Number(dashState.runHeatmapYear) || getLatestDataYear(allRunsForPerson, 2027);
 
     const prefix = `${year}-`;
     const allDays = getYearDays(year);
@@ -1238,6 +1243,9 @@
           <h2 class="card-title">Running Consistency Heatmap</h2>
           <p class="card-subtitle">${year} daily running calendar shaded by mileage.</p>
         </div>
+        <select id="runHeatmapYearSelect" class="select year-select" aria-label="Running Heatmap Year">
+          ${runYears.map((y) => `<option value="${y}" ${year === y ? 'selected' : ''}>${y}</option>`).join('')}
+        </select>
       </div>
 
       <div class="stat-grid">
@@ -1278,6 +1286,12 @@
       </div>
     `;
 
+    root.querySelector('#runHeatmapYearSelect')?.addEventListener('change', (e) => {
+      dashState.runHeatmapYear = Number(e.target.value) || year;
+      dashState.runHeatmapSelectedDate = null;
+      renderRunningHeatmap(allRunsForPerson, runYears);
+    });
+
     root.querySelector('#runHeatmapGrid')?.addEventListener('click', (e) => {
       const btn = e.target.closest('.hm-cell[data-date]');
       if (!btn) return;
@@ -1298,7 +1312,15 @@
     const activeGoalYear = Number(dashState.runProgressYear) || getLatestDataYear(allRunsForPerson, 2027);
     const goalYearRuns = allRunsForPerson.filter((r) => String(r.date || '').startsWith(`${activeGoalYear}-`));
     const goalYearMiles = Math.round(goalYearRuns.reduce((s, r) => s + (Number(r.distanceMi) || 0), 0) * 10) / 10;
-    const goalPct = Math.min(100, Math.round((goalYearMiles / Math.max(1, goalMiles)) * 100));
+    const goalPctRaw = Math.round((goalYearMiles / Math.max(1, goalMiles)) * 100);
+    const goalPct = Math.min(100, Math.max(0, goalPctRaw));
+
+    // Semi-circular progress dial geometry (r = 86, center = 110,112)
+    const dialArcLen = Math.PI * 86;
+    const dialDashOffset = (dialArcLen * (1 - goalPct / 100)).toFixed(2);
+    const dialAngle = Math.PI * (1 - goalPct / 100);
+    const dialDotX = (110 + 86 * Math.cos(dialAngle)).toFixed(2);
+    const dialDotY = (112 - 86 * Math.sin(dialAngle)).toFixed(2);
 
     // Distance Distribution Buckets (for selected year in dropdown)
     const buckets = [
@@ -1352,15 +1374,48 @@
         <div class="progress-card">
           <div class="progress-card-top">
             <span class="progress-card-title">${activeGoalYear} Annual Mileage Goal</span>
-            <span class="badge badge-race">${goalPct}%</span>
+            <span class="badge badge-race">${goalPctRaw}%</span>
           </div>
-          <div class="progress-card-big" style="margin-top:6px;">
-            ${goalYearMiles.toLocaleString()} <span class="stat-denom">/ ${goalMiles.toLocaleString()} mi</span>
+          <div class="goal-dial-wrap">
+            <svg class="goal-dial-svg" viewBox="0 0 220 132" role="img" aria-label="${activeGoalYear} Annual Mileage Goal: ${goalPctRaw}% (${goalYearMiles} of ${goalMiles} miles)">
+              <defs>
+                <linearGradient id="runGoalDialGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="var(--frosted)" />
+                  <stop offset="100%" stop-color="var(--banana)" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M 24 112 A 86 86 0 0 1 196 112"
+                fill="none"
+                stroke="var(--bg-subtle)"
+                stroke-width="16"
+                stroke-linecap="round"
+              />
+              <path
+                d="M 24 112 A 86 86 0 0 1 196 112"
+                fill="none"
+                stroke="url(#runGoalDialGrad)"
+                stroke-width="16"
+                stroke-linecap="round"
+                stroke-dasharray="${dialArcLen.toFixed(2)}"
+                stroke-dashoffset="${dialDashOffset}"
+                class="goal-dial-arc"
+              />
+              <circle
+                cx="${dialDotX}"
+                cy="${dialDotY}"
+                r="7"
+                fill="var(--bg-elevated)"
+                stroke="var(--accent)"
+                stroke-width="3.5"
+              />
+              <text x="110" y="86" text-anchor="middle" class="goal-dial-pct">${goalPctRaw}%</text>
+              <text x="110" y="108" text-anchor="middle" class="goal-dial-miles">${goalYearMiles.toLocaleString()} / ${goalMiles.toLocaleString()} mi</text>
+              <text x="24" y="128" text-anchor="middle" class="goal-dial-bound">0</text>
+              <text x="196" y="128" text-anchor="middle" class="goal-dial-bound">${goalMiles.toLocaleString()} mi</text>
+            </svg>
           </div>
-          <div class="progress-track" style="height:12px;">
-            <div class="progress-fill" style="width:${goalPct}%;background:linear-gradient(90deg,var(--frosted),var(--banana));"></div>
-          </div>
-          <div class="stat-sub" style="margin-top:8px;">
+          <div class="stat-sub" style="text-align:center;margin-top:2px;">
             ${goalYearMiles >= goalMiles
               ? `🎉 Goal crushed by ${Math.round((goalYearMiles - goalMiles) * 10) / 10} mi!`
               : `${Math.round((goalMiles - goalYearMiles) * 10) / 10} mi remaining across ${goalYearRuns.length} runs logged in ${activeGoalYear}`}
