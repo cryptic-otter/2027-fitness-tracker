@@ -28,6 +28,7 @@
       dailyGoalMinutes: 30,
       annualRunGoalMiles: 500,
       theme: 'system',
+      colorScheme: 'slate-banana',
       races: [
         {
           id: 'philly',
@@ -85,6 +86,24 @@
     ],
 
     SUPPLEMENTAL_DURATIONS: [15, 30, 45, 60],
+
+    COLOR_SCHEMES: [
+      {
+        id: 'slate-banana',
+        name: 'Slate & Banana',
+        swatches: ['#efea5a', '#254441', '#a7e2e3'],
+      },
+      {
+        id: 'indigo-magenta',
+        name: 'Indigo & Magenta',
+        swatches: ['#fcfcfc', '#17183b', '#a11692'],
+      },
+      {
+        id: 'emerald-sky',
+        name: 'Emerald & Sky',
+        swatches: ['#fffeff', '#06d6a0', '#02a9ea'],
+      },
+    ],
 
     SHEET_TABS: {
       WEIGHTS: 'Weights',

@@ -12,8 +12,10 @@
   const App = (global.FitnessApp = global.FitnessApp || {});
 
   const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const YEAR_PALETTE_DARK = ['#efea5a', '#a7e2e3', '#66b8b9', '#d6d040', '#84d0c7', '#f5f299'];
-  const YEAR_PALETTE_LIGHT = ['#254441', '#2c888c', '#b8b118', '#4d8f8a', '#6eb8ba', '#3e6e6a'];
+
+  function getActivePaletteId() {
+    return document.documentElement.getAttribute('data-palette') || (App.State.settings && App.State.settings.colorScheme) || 'slate-banana';
+  }
 
   const dashState = {
     // Overall (All Activity)
@@ -21,17 +23,11 @@
     homeYear: 2027,
     homeSelectedDate: null,
     overallCountPerson: 'All', // 'Me' | 'Her' | 'All'
-    overallCountPeriod: 'ALL', // 'ALL' | '2027' | '2026' | ...
 
     // Running Tab
     runPerson: 'All', // 'Me' | 'Her' | 'All'
-    runPeriod: 'ALL', // 'ALL' | '2027' | '2026' | ...
     runHeatmapYear: null,
     runHeatmapSelectedDate: null,
-    runMonthlyMode: 'RANGE', // 'RANGE' | '2027' | '2026' | ...
-    runMonthlyStartIdx: null,
-    runMonthlyEndIdx: null,
-    runMonthlyTimelineKey: '',
     runElevMode: 'monthly', // 'monthly' | 'scatter'
     runTrackerMetric: 'distance', // 'distance' | 'duration' | 'sessions'
     runTrackerSearch: '',
@@ -41,7 +37,6 @@
     swimPerson: 'All', // 'Me' | 'Her' | 'All'
     swimHeatmapYear: null,
     swimHeatmapSelectedDate: null,
-    swimTrackerYear: 'ALL',
     swimTrackerMetric: 'distance',
     swimTrackerSearch: '',
     swimTrackerLimit: 25,
@@ -53,6 +48,9 @@
     strengthPerson: 'Me',
     strengthExercise: '',
     strengthMetric: 'weight', // 'weight' | 'e1rm' | 'volume'
+
+    // Shared month-range slider states (keyed by widget id)
+    ranges: {},
 
     charts: {
       overallActivityDays: null,
@@ -123,6 +121,53 @@
 
   function getChartColors() {
     const dark = isDarkMode();
+    const palette = getActivePaletteId();
+
+    if (palette === 'indigo-magenta') {
+      return {
+        text: dark ? '#d5d6f0' : '#17183b',
+        grid: dark ? 'rgba(252, 252, 252, 0.12)' : 'rgba(23, 24, 59, 0.1)',
+        tooltipBg: '#17183b',
+        primaryBar: dark ? 'rgba(224, 82, 207, 0.86)' : 'rgba(161, 22, 146, 0.86)',
+        primaryHover: dark ? '#f08be4' : '#a11692',
+        secondaryLine: dark ? '#fcfcfc' : '#17183b',
+        elevBar: dark ? 'rgba(199, 125, 255, 0.82)' : 'rgba(23, 24, 59, 0.82)',
+        elevHover: dark ? '#e052cf' : '#17183b',
+        swimBar: dark ? 'rgba(240, 139, 228, 0.84)' : 'rgba(161, 22, 146, 0.78)',
+        swimHover: dark ? '#fcfcfc' : '#17183b',
+        strengthLine: dark ? '#f08be4' : '#a11692',
+        strengthFillTop: dark ? 'rgba(224, 82, 207, 0.30)' : 'rgba(161, 22, 146, 0.22)',
+        strengthFillBot: dark ? 'rgba(224, 82, 207, 0.01)' : 'rgba(161, 22, 146, 0.01)',
+        pointBorder: dark ? '#17183b' : '#fcfcfc',
+        yearPalette: dark
+          ? ['#f08be4', '#fcfcfc', '#b695ff', '#a11692', '#8f93e8', '#ffd1f8']
+          : ['#a11692', '#17183b', '#6d39a8', '#c94ab8', '#42468a', '#7c1a71'],
+      };
+    }
+
+    if (palette === 'emerald-sky') {
+      return {
+        text: dark ? '#c2e6ef' : '#0f2a33',
+        grid: dark ? 'rgba(2, 169, 234, 0.16)' : 'rgba(2, 169, 234, 0.12)',
+        tooltipBg: '#0b222c',
+        primaryBar: 'rgba(6, 214, 160, 0.86)',
+        primaryHover: '#06d6a0',
+        secondaryLine: '#02a9ea',
+        elevBar: 'rgba(2, 169, 234, 0.84)',
+        elevHover: '#02a9ea',
+        swimBar: 'rgba(2, 169, 234, 0.88)',
+        swimHover: '#06d6a0',
+        strengthLine: '#06d6a0',
+        strengthFillTop: 'rgba(6, 214, 160, 0.30)',
+        strengthFillBot: 'rgba(6, 214, 160, 0.01)',
+        pointBorder: dark ? '#102630' : '#fffeff',
+        yearPalette: dark
+          ? ['#06d6a0', '#02a9ea', '#7ff0d1', '#67d3ff', '#28b899', '#fffeff']
+          : ['#06d6a0', '#02a9ea', '#048a67', '#0275a6', '#10b981', '#0ea5e9'],
+      };
+    }
+
+    // Default: slate-banana (#efea5a, #254441, #a7e2e3)
     return {
       text: dark ? '#b5d6d6' : '#254441',
       grid: dark ? 'rgba(167, 226, 227, 0.14)' : 'rgba(37, 68, 65, 0.1)',
@@ -137,7 +182,10 @@
       strengthLine: dark ? '#efea5a' : '#254441',
       strengthFillTop: dark ? 'rgba(239, 234, 90, 0.28)' : 'rgba(167, 226, 227, 0.45)',
       strengthFillBot: dark ? 'rgba(239, 234, 90, 0.01)' : 'rgba(167, 226, 227, 0.02)',
-      yearPalette: dark ? YEAR_PALETTE_DARK : YEAR_PALETTE_LIGHT,
+      pointBorder: dark ? '#254441' : '#ffffff',
+      yearPalette: dark
+        ? ['#efea5a', '#a7e2e3', '#66b8b9', '#d6d040', '#84d0c7', '#f5f299']
+        : ['#254441', '#2c888c', '#b8b118', '#4d8f8a', '#6eb8ba', '#3e6e6a'],
     };
   }
 
@@ -182,6 +230,274 @@
       cur.setDate(cur.getDate() + 1);
     }
     return days;
+  }
+
+  /* ==========================================================================
+     Shared Slider Controls (Dual-Handle Month Range & Single-Year Timeline)
+     ========================================================================== */
+
+  function buildMonthTimeline(rows) {
+    let minYM = null;
+    let maxYM = null;
+    (rows || []).forEach((r) => {
+      const ym = String(r.date || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(ym)) return;
+      if (!minYM || ym < minYM) minYM = ym;
+      if (!maxYM || ym > maxYM) maxYM = ym;
+    });
+    if (!minYM || !maxYM) return [];
+
+    const out = [];
+    let [y, m] = minYM.split('-').map(Number);
+    const [endY, endM] = maxYM.split('-').map(Number);
+    while (y < endY || (y === endY && m <= endM)) {
+      out.push({
+        ym: `${y}-${pad2(m)}`,
+        year: y,
+        month: m,
+        label: `${MONTH_NAMES[m - 1]} '${String(y).slice(2)}`,
+      });
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+    return out;
+  }
+
+  function resolveRangeWindow(rangeKey, scopeKey, timeline, defaultWindowMonths) {
+    const maxIdx = Math.max(0, timeline.length - 1);
+    const sig = `${scopeKey}:${timeline.length}:${timeline[0]?.ym || ''}:${timeline[maxIdx]?.ym || ''}`;
+    let cur = dashState.ranges[rangeKey];
+
+    if (!cur || cur.sig !== sig) {
+      const startIdx = defaultWindowMonths ? Math.max(0, maxIdx - (defaultWindowMonths - 1)) : 0;
+      cur = { sig, startIdx, endIdx: maxIdx };
+      dashState.ranges[rangeKey] = cur;
+    } else {
+      cur.endIdx = Math.min(maxIdx, Math.max(0, cur.endIdx));
+      cur.startIdx = Math.min(cur.endIdx, Math.max(0, cur.startIdx));
+    }
+
+    const startItem = timeline[cur.startIdx] || null;
+    const endItem = timeline[cur.endIdx] || null;
+    const span = timeline.length ? cur.endIdx - cur.startIdx + 1 : 0;
+    const isAllTime = timeline.length <= 1 || (cur.startIdx === 0 && cur.endIdx === maxIdx);
+    const label = !timeline.length
+      ? 'No Data'
+      : isAllTime
+      ? `All Time (${startItem.label} — ${endItem.label})`
+      : `${startItem.label} — ${endItem.label} (${span} mo)`;
+
+    return {
+      startIdx: cur.startIdx,
+      endIdx: cur.endIdx,
+      maxIdx,
+      startYM: startItem ? startItem.ym : '',
+      endYM: endItem ? endItem.ym : '',
+      startLabel: startItem ? startItem.label : '',
+      endLabel: endItem ? endItem.label : '',
+      span,
+      isAllTime,
+      label,
+    };
+  }
+
+  function filterRowsByYM(rows, startYM, endYM) {
+    if (!startYM || !endYM) return rows || [];
+    return (rows || []).filter((r) => {
+      const ym = String(r.date || '').slice(0, 7);
+      return ym >= startYM && ym <= endYM;
+    });
+  }
+
+  function buildMonthRangeSliderHTML(id, timeline, win) {
+    if (!timeline || timeline.length <= 1) return '';
+    const maxIdx = win.maxIdx;
+    const leftPct = maxIdx > 0 ? (win.startIdx / maxIdx) * 100 : 0;
+    const rightPct = maxIdx > 0 ? (win.endIdx / maxIdx) * 100 : 100;
+    const distinctYears = Array.from(new Set(timeline.map((t) => t.year))).sort((a, b) => b - a).slice(0, 3);
+
+    return `
+      <div class="range-slider-panel" data-slider-panel="${id}">
+        <div class="range-slider-top">
+          <span class="range-pill" id="${id}_label">${escapeHtml(win.label)}</span>
+          <div class="range-presets">
+            <button type="button" class="btn btn-ghost range-preset-btn" data-ms-preset="${id}:6">6M</button>
+            <button type="button" class="btn btn-ghost range-preset-btn" data-ms-preset="${id}:12">12M</button>
+            ${distinctYears
+              .map((y) => `<button type="button" class="btn btn-ghost range-preset-btn" data-ms-preset="${id}:y${y}">${y}</button>`)
+              .join('')}
+            <button type="button" class="btn btn-ghost range-preset-btn ${win.isAllTime ? 'is-active' : ''}" data-ms-preset="${id}:all">All</button>
+          </div>
+        </div>
+        <div class="dual-range-wrap">
+          <div class="dual-range-track"></div>
+          <div class="dual-range-fill" id="${id}_fill" style="left:${leftPct}%;width:${Math.max(0, rightPct - leftPct)}%;"></div>
+          <input type="range" id="${id}_start" class="dual-range-input" min="0" max="${maxIdx}" step="1" value="${win.startIdx}" aria-label="Start month" />
+          <input type="range" id="${id}_end" class="dual-range-input" min="0" max="${maxIdx}" step="1" value="${win.endIdx}" aria-label="End month" />
+        </div>
+        <div class="range-slider-bounds">
+          <span>${escapeHtml(timeline[0].label)}</span>
+          <span>${escapeHtml(timeline[maxIdx].label)}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindMonthRangeSlider(root, opts) {
+    const { id, rangeKey, timeline, onLive, onCommit } = opts;
+    if (!root || !timeline || timeline.length <= 1) return;
+
+    const maxIdx = timeline.length - 1;
+    const startInput = root.querySelector(`#${id}_start`);
+    const endInput = root.querySelector(`#${id}_end`);
+    const fillEl = root.querySelector(`#${id}_fill`);
+    const labelEl = root.querySelector(`#${id}_label`);
+    if (!startInput || !endInput) return;
+
+    const updateVisuals = (changed) => {
+      let sIdx = Number(startInput.value);
+      let eIdx = Number(endInput.value);
+      if (sIdx > eIdx) {
+        if (changed === 'start') {
+          sIdx = eIdx;
+          startInput.value = String(sIdx);
+        } else {
+          eIdx = sIdx;
+          endInput.value = String(eIdx);
+        }
+      }
+
+      if (dashState.ranges[rangeKey]) {
+        dashState.ranges[rangeKey].startIdx = sIdx;
+        dashState.ranges[rangeKey].endIdx = eIdx;
+      }
+
+      const leftPct = maxIdx > 0 ? (sIdx / maxIdx) * 100 : 0;
+      const rightPct = maxIdx > 0 ? (eIdx / maxIdx) * 100 : 100;
+      if (fillEl) {
+        fillEl.style.left = `${leftPct}%`;
+        fillEl.style.width = `${Math.max(0, rightPct - leftPct)}%`;
+      }
+      if (labelEl) {
+        const isAll = sIdx === 0 && eIdx === maxIdx;
+        const span = eIdx - sIdx + 1;
+        labelEl.textContent = isAll
+          ? `All Time (${timeline[sIdx].label} — ${timeline[eIdx].label})`
+          : `${timeline[sIdx].label} — ${timeline[eIdx].label} (${span} mo)`;
+      }
+      if (typeof onLive === 'function') onLive(sIdx, eIdx);
+      return { sIdx, eIdx };
+    };
+
+    startInput.addEventListener('input', () => updateVisuals('start'));
+    endInput.addEventListener('input', () => updateVisuals('end'));
+    startInput.addEventListener('change', () => {
+      const { sIdx, eIdx } = updateVisuals('start');
+      if (typeof onCommit === 'function') onCommit(sIdx, eIdx);
+    });
+    endInput.addEventListener('change', () => {
+      const { sIdx, eIdx } = updateVisuals('end');
+      if (typeof onCommit === 'function') onCommit(sIdx, eIdx);
+    });
+
+    root.querySelectorAll(`[data-ms-preset^="${id}:"]`).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-ms-preset').split(':')[1];
+        let sIdx = 0;
+        let eIdx = maxIdx;
+        if (mode === 'all') {
+          sIdx = 0;
+          eIdx = maxIdx;
+        } else if (mode.startsWith('y')) {
+          const yr = Number(mode.slice(1));
+          const first = timeline.findIndex((t) => t.year === yr);
+          let last = -1;
+          for (let i = timeline.length - 1; i >= 0; i--) {
+            if (timeline[i].year === yr) {
+              last = i;
+              break;
+            }
+          }
+          if (first !== -1 && last !== -1) {
+            sIdx = first;
+            eIdx = last;
+          }
+        } else {
+          const count = Number(mode) || 12;
+          eIdx = maxIdx;
+          sIdx = Math.max(0, maxIdx - (count - 1));
+        }
+
+        startInput.value = String(sIdx);
+        endInput.value = String(eIdx);
+        updateVisuals('end');
+        if (typeof onCommit === 'function') onCommit(sIdx, eIdx);
+      });
+    });
+  }
+
+  function buildYearSliderHTML(id, yearsDesc, selectedYear) {
+    const yearsAsc = yearsDesc.slice().sort((a, b) => a - b);
+    if (yearsAsc.length <= 1) return '';
+    const maxIdx = yearsAsc.length - 1;
+    const idx = Math.max(0, yearsAsc.indexOf(Number(selectedYear)));
+    const pct = maxIdx > 0 ? (idx / maxIdx) * 100 : 100;
+
+    return `
+      <div class="range-slider-panel" data-year-slider="${id}">
+        <div class="range-slider-top">
+          <span class="range-pill" id="${id}_label">Year: ${yearsAsc[idx]}</span>
+          <div class="range-presets">
+            ${yearsAsc
+              .map(
+                (y) =>
+                  `<button type="button" class="btn btn-ghost range-preset-btn ${y === Number(selectedYear) ? 'is-active' : ''}" data-ys-pick="${id}:${y}">${y}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="dual-range-wrap">
+          <div class="dual-range-track"></div>
+          <div class="dual-range-fill" id="${id}_fill" style="left:0%;width:${pct}%;"></div>
+          <input type="range" id="${id}_input" class="dual-range-input single-range-input" min="0" max="${maxIdx}" step="1" value="${idx}" aria-label="Select year" />
+        </div>
+        <div class="range-slider-bounds">
+          <span>${yearsAsc[0]}</span>
+          <span>${yearsAsc[maxIdx]}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindYearSlider(root, id, yearsDesc, onSelect) {
+    const yearsAsc = yearsDesc.slice().sort((a, b) => a - b);
+    if (!root || yearsAsc.length <= 1) return;
+    const maxIdx = yearsAsc.length - 1;
+    const input = root.querySelector(`#${id}_input`);
+    const fill = root.querySelector(`#${id}_fill`);
+    const label = root.querySelector(`#${id}_label`);
+
+    input?.addEventListener('input', () => {
+      const idx = Number(input.value);
+      const yr = yearsAsc[idx];
+      if (fill) fill.style.width = `${maxIdx > 0 ? (idx / maxIdx) * 100 : 100}%`;
+      if (label) label.textContent = `Year: ${yr}`;
+    });
+
+    input?.addEventListener('change', () => {
+      const yr = yearsAsc[Number(input.value)];
+      if (yr) onSelect(yr);
+    });
+
+    root.querySelectorAll(`[data-ys-pick^="${id}:"]`).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const yr = Number(btn.getAttribute('data-ys-pick').split(':')[1]);
+        if (yr) onSelect(yr);
+      });
+    });
   }
 
   function computeStreaks(allDays, isHitFn, latestLoggedDate, year) {
@@ -468,11 +784,10 @@
             <button type="button" class="segmented-btn ${dashState.homeFilter === 'Me' ? 'is-active' : ''}" data-home-hm-filter="Me">${escapeHtml(meLabel)}</button>
             <button type="button" class="segmented-btn ${dashState.homeFilter === 'Together' ? 'is-active' : ''}" data-home-hm-filter="Together">Together</button>
           </div>
-          <select id="homeYearSelect" class="select year-select" aria-label="Movement Year">
-            ${years.map((y) => `<option value="${y}" ${dashState.homeYear === y ? 'selected' : ''}>${y}</option>`).join('')}
-          </select>
         </div>
       </div>
+
+      ${buildYearSliderHTML('homeYearSlider', years, dashState.homeYear)}
 
       <div class="stat-grid">
         <div class="stat-tile">
@@ -523,8 +838,8 @@
       });
     });
 
-    root.querySelector('#homeYearSelect')?.addEventListener('change', (e) => {
-      dashState.homeYear = Number(e.target.value) || 2027;
+    bindYearSlider(root, 'homeYearSlider', years, (yr) => {
+      dashState.homeYear = yr;
       dashState.homeSelectedDate = null;
       renderHomeMovement(data, settings);
     });
@@ -546,14 +861,11 @@
     if (!root) return;
 
     const allRows = (data.weights || []).concat(data.cardio || [], data.supplemental || []);
-    const years = getYearsFromRows(allRows, [2027, 2026]);
-    if (dashState.overallCountPeriod !== 'ALL' && !years.includes(Number(dashState.overallCountPeriod))) {
-      dashState.overallCountPeriod = 'ALL';
-    }
+    const timeline = buildMonthTimeline(allRows);
+    const win = resolveRangeWindow('overallDays', dashState.overallCountPerson, timeline, null);
 
     const meLabel = App.Storage.formatPersonLabel('Me', settings);
     const herLabel = App.Storage.formatPersonLabel('Her', settings);
-    const periodPrefix = dashState.overallCountPeriod === 'ALL' ? '' : `${dashState.overallCountPeriod}-`;
 
     const matchesPerson = (personVal, allowBoth) => {
       if (dashState.overallCountPerson === 'All') return true;
@@ -563,7 +875,9 @@
 
     const matchesPeriod = (dateStr) => {
       if (!dateStr) return false;
-      return !periodPrefix || String(dateStr).startsWith(periodPrefix);
+      if (!win.startYM || !win.endYM) return true;
+      const ym = String(dateStr).slice(0, 7);
+      return ym >= win.startYM && ym <= win.endYM;
     };
 
     // Track unique calendar dates (YYYY-MM-DD) per activity category so 2+ logs on 1 day count as 1 day
@@ -605,26 +919,20 @@
     if (buckets.otherCardio.days.size > 0) categories.push(buckets.otherCardio);
     if (buckets.supplemental.days.size > 0) categories.push(buckets.supplemental);
 
-    const periodLabel = dashState.overallCountPeriod === 'ALL' ? 'All Time' : dashState.overallCountPeriod;
-
     root.innerHTML = `
       <div class="card-header">
         <div>
-          <h2 class="card-title">Days Logged by Activity (${escapeHtml(periodLabel)})</h2>
+          <h2 class="card-title">Days Logged by Activity</h2>
           <p class="card-subtitle">Unique calendar days per activity — multiple workouts on the same day count as 1 day.</p>
         </div>
-        <div class="dash-controls-row">
-          <div class="segmented is-compact" role="group" aria-label="Activity Days Person Filter">
-            <button type="button" class="segmented-btn ${dashState.overallCountPerson === 'Me' ? 'is-active' : ''}" data-ov-person="Me">${escapeHtml(meLabel)}</button>
-            <button type="button" class="segmented-btn ${dashState.overallCountPerson === 'Her' ? 'is-active' : ''}" data-ov-person="Her">${escapeHtml(herLabel)}</button>
-            <button type="button" class="segmented-btn ${dashState.overallCountPerson === 'All' ? 'is-active' : ''}" data-ov-person="All">All</button>
-          </div>
-          <select id="overallCountPeriodSelect" class="select year-select" aria-label="Activity Days Timeframe">
-            <option value="ALL" ${dashState.overallCountPeriod === 'ALL' ? 'selected' : ''}>All Time</option>
-            ${years.map((y) => `<option value="${y}" ${String(dashState.overallCountPeriod) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
-          </select>
+        <div class="segmented is-compact" role="group" aria-label="Activity Days Person Filter">
+          <button type="button" class="segmented-btn ${dashState.overallCountPerson === 'Me' ? 'is-active' : ''}" data-ov-person="Me">${escapeHtml(meLabel)}</button>
+          <button type="button" class="segmented-btn ${dashState.overallCountPerson === 'Her' ? 'is-active' : ''}" data-ov-person="Her">${escapeHtml(herLabel)}</button>
+          <button type="button" class="segmented-btn ${dashState.overallCountPerson === 'All' ? 'is-active' : ''}" data-ov-person="All">All</button>
         </div>
       </div>
+
+      ${buildMonthRangeSliderHTML('overallDaysSlider', timeline, win)}
 
       <div class="stat-grid">
         <div class="stat-tile">
@@ -661,9 +969,11 @@
       });
     });
 
-    root.querySelector('#overallCountPeriodSelect')?.addEventListener('change', (e) => {
-      dashState.overallCountPeriod = e.target.value;
-      renderOverallActivityDays(data, settings);
+    bindMonthRangeSlider(root, {
+      id: 'overallDaysSlider',
+      rangeKey: 'overallDays',
+      timeline,
+      onCommit: () => renderOverallActivityDays(data, settings),
     });
 
     destroyChart('overallActivityDays');
@@ -738,20 +1048,19 @@
     const allRunsForPerson = getRunningRows(data, dashState.runPerson, 'ALL');
     const allRunsAny = getRunningRows(data, 'All', 'ALL');
     const runYears = getYearsFromRows(allRunsAny, [2027, 2026]);
+    const runTimeline = buildMonthTimeline(allRunsForPerson);
+    const runWin = resolveRangeWindow('runPeriod', dashState.runPerson, runTimeline, null);
 
-    if (dashState.runPeriod !== 'ALL' && !runYears.includes(Number(dashState.runPeriod))) {
-      dashState.runPeriod = 'ALL';
-    }
     if (!dashState.runHeatmapYear || !runYears.includes(dashState.runHeatmapYear)) {
       dashState.runHeatmapYear = getLatestDataYear(allRunsForPerson.length ? allRunsForPerson : allRunsAny, 2027);
     }
 
-    const filteredRuns = getRunningRows(data, dashState.runPerson, dashState.runPeriod);
+    const filteredRuns = filterRowsByYM(allRunsForPerson, runWin.startYM, runWin.endYM);
 
-    renderRunningFilterBar(filteredRuns, runYears, data, settings);
+    renderRunningFilterBar(filteredRuns, runTimeline, runWin, data, settings);
     renderRunningHeatmap(allRunsForPerson, runYears, data, settings);
-    renderRunningProgressGraphics(allRunsForPerson, filteredRuns, runYears, settings);
-    renderRunningMonthlyFreq(allRunsForPerson, runYears);
+    renderRunningProgressGraphics(allRunsForPerson, filteredRuns, runYears, runWin, settings);
+    renderRunningMonthlyFreq(allRunsForPerson);
     renderRunningScatterplot(filteredRuns);
     renderRunningElevation(filteredRuns, data, settings);
     renderScopedCardioTracker({
@@ -769,7 +1078,7 @@
       metric: dashState.runTrackerMetric,
       search: dashState.runTrackerSearch,
       limit: dashState.runTrackerLimit,
-      yearLabel: dashState.runPeriod === 'ALL' ? 'All Time' : dashState.runPeriod,
+      yearLabel: runWin.isAllTime ? 'All Time' : `${runWin.startLabel} — ${runWin.endLabel}`,
       showOwnFilters: false,
       settings,
       onUpdate: (patch) => {
@@ -781,7 +1090,7 @@
     });
   }
 
-  function renderRunningFilterBar(runs, runYears, data, settings) {
+  function renderRunningFilterBar(runs, runTimeline, runWin, data, settings) {
     const root = document.getElementById('runningFilterBarRoot');
     if (!root) return;
 
@@ -798,24 +1107,20 @@
           <h2 class="card-title">Running Analytics Dashboard</h2>
           <p class="card-subtitle">Consistency, progress, pace vs. distance, elevation, and complete run log.</p>
         </div>
-        <div class="dash-controls-row">
-          <div class="segmented is-compact" role="group" aria-label="Running Person Filter">
-            <button type="button" class="segmented-btn ${dashState.runPerson === 'Me' ? 'is-active' : ''}" data-run-person="Me">${escapeHtml(meLabel)}</button>
-            <button type="button" class="segmented-btn ${dashState.runPerson === 'Her' ? 'is-active' : ''}" data-run-person="Her">${escapeHtml(herLabel)}</button>
-            <button type="button" class="segmented-btn ${dashState.runPerson === 'All' ? 'is-active' : ''}" data-run-person="All">All</button>
-          </div>
-          <select id="runPeriodSelect" class="select year-select" aria-label="Running Timeframe">
-            <option value="ALL" ${dashState.runPeriod === 'ALL' ? 'selected' : ''}>All Time</option>
-            ${runYears.map((y) => `<option value="${y}" ${String(dashState.runPeriod) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
-          </select>
+        <div class="segmented is-compact" role="group" aria-label="Running Person Filter">
+          <button type="button" class="segmented-btn ${dashState.runPerson === 'Me' ? 'is-active' : ''}" data-run-person="Me">${escapeHtml(meLabel)}</button>
+          <button type="button" class="segmented-btn ${dashState.runPerson === 'Her' ? 'is-active' : ''}" data-run-person="Her">${escapeHtml(herLabel)}</button>
+          <button type="button" class="segmented-btn ${dashState.runPerson === 'All' ? 'is-active' : ''}" data-run-person="All">All</button>
         </div>
       </div>
+
+      ${buildMonthRangeSliderHTML('runPeriodSlider', runTimeline, runWin)}
 
       <div class="stat-grid">
         <div class="stat-tile">
           <div class="stat-label">Runs</div>
           <div class="stat-value" style="color:var(--race-strong);">${runs.length.toLocaleString()}</div>
-          <div class="stat-sub">${dashState.runPeriod === 'ALL' ? 'All time' : dashState.runPeriod}</div>
+          <div class="stat-sub">${escapeHtml(runWin.isAllTime ? 'All time' : `${runWin.startLabel} – ${runWin.endLabel}`)}</div>
         </div>
         <div class="stat-tile">
           <div class="stat-label">Total Distance</div>
@@ -843,16 +1148,14 @@
       });
     });
 
-    root.querySelector('#runPeriodSelect')?.addEventListener('change', (e) => {
-      dashState.runPeriod = e.target.value;
-      if (dashState.runPeriod !== 'ALL') {
-        dashState.runHeatmapYear = Number(dashState.runPeriod);
-        dashState.runMonthlyMode = String(dashState.runPeriod);
-      } else {
-        dashState.runMonthlyMode = 'RANGE';
-      }
-      dashState.runTrackerLimit = 25;
-      renderRunningTab(data, settings);
+    bindMonthRangeSlider(root, {
+      id: 'runPeriodSlider',
+      rangeKey: 'runPeriod',
+      timeline: runTimeline,
+      onCommit: () => {
+        dashState.runTrackerLimit = 25;
+        renderRunningTab(data, settings);
+      },
     });
   }
 
@@ -924,10 +1227,9 @@
           <h2 class="card-title">Running Consistency Heatmap (${year})</h2>
           <p class="card-subtitle">Daily running calendar shaded by mileage.</p>
         </div>
-        <select id="runHeatmapYearSelect" class="select year-select" aria-label="Running Heatmap Year">
-          ${runYears.map((y) => `<option value="${y}" ${year === y ? 'selected' : ''}>${y}</option>`).join('')}
-        </select>
       </div>
+
+      ${buildYearSliderHTML('runHeatmapYearSlider', runYears, year)}
 
       <div class="stat-grid">
         <div class="stat-tile">
@@ -958,17 +1260,17 @@
           <span>Tap any square for run details</span>
           <div class="legend-swatches">
             <span>0</span><span class="legend-box" style="background:var(--hm-0)"></span>
-            <span>&lt;3 mi</span><span class="legend-box" style="background:#a7e2e3;opacity:0.65"></span>
-            <span>3–7 mi</span><span class="legend-box" style="background:#a7e2e3"></span>
-            <span>7+ mi</span><span class="legend-box" style="background:#efea5a"></span>
+            <span>&lt;3 mi</span><span class="legend-box" style="background:var(--hm-1)"></span>
+            <span>3–7 mi</span><span class="legend-box" style="background:var(--hm-2)"></span>
+            <span>7+ mi</span><span class="legend-box" style="background:var(--hm-3)"></span>
           </div>
         </div>
         <div id="runHeatmapDayDetail" class="day-detail-box">${renderRunDayBox(activeDate)}</div>
       </div>
     `;
 
-    root.querySelector('#runHeatmapYearSelect')?.addEventListener('change', (e) => {
-      dashState.runHeatmapYear = Number(e.target.value) || 2027;
+    bindYearSlider(root, 'runHeatmapYearSlider', runYears, (yr) => {
+      dashState.runHeatmapYear = yr;
       dashState.runHeatmapSelectedDate = null;
       renderRunningHeatmap(allRunsForPerson, runYears, data, settings);
     });
@@ -985,14 +1287,14 @@
     });
   }
 
-  function renderRunningProgressGraphics(allRunsForPerson, filteredRuns, runYears, settings) {
+  function renderRunningProgressGraphics(allRunsForPerson, filteredRuns, runYears, runWin, settings) {
     const root = document.getElementById('runningProgressRoot');
     if (!root) return;
 
     const goalMiles = Number(settings.annualRunGoalMiles || 500);
     const activeGoalYear =
-      dashState.runPeriod !== 'ALL'
-        ? Number(dashState.runPeriod)
+      runWin && runWin.endYM
+        ? Number(runWin.endYM.slice(0, 4))
         : getLatestDataYear(allRunsForPerson, 2027);
     const goalYearRuns = allRunsForPerson.filter((r) => String(r.date || '').startsWith(`${activeGoalYear}-`));
     const goalYearMiles = Math.round(goalYearRuns.reduce((s, r) => s + (Number(r.distanceMi) || 0), 0) * 10) / 10;
@@ -1195,6 +1497,8 @@
       const rec = map[ym] || { mi: 0, count: 0 };
       out.push({
         ym,
+        year: y,
+        month: m,
         label: `${MONTH_NAMES[m - 1]} '${String(y).slice(2)}`,
         miles: Math.round(rec.mi * 10) / 10,
         count: rec.count,
@@ -1208,56 +1512,15 @@
     return out;
   }
 
-  function renderRunningMonthlyFreq(allRunsForPerson, runYears) {
+  function renderRunningMonthlyFreq(allRunsForPerson) {
     const root = document.getElementById('runningMonthlyFreqRoot');
     if (!root) return;
 
     const timeline = buildContinuousRunMonths(allRunsForPerson);
-    const maxIdx = Math.max(0, timeline.length - 1);
-    const timelineKey = `${dashState.runPerson}:${timeline.length}:${timeline[0]?.ym || ''}:${timeline[maxIdx]?.ym || ''}`;
+    const win = resolveRangeWindow('runMonthly', dashState.runPerson, timeline, 12);
 
-    if (
-      dashState.runMonthlyTimelineKey !== timelineKey ||
-      dashState.runMonthlyStartIdx === null ||
-      dashState.runMonthlyEndIdx === null
-    ) {
-      dashState.runMonthlyTimelineKey = timelineKey;
-      dashState.runMonthlyEndIdx = maxIdx;
-      dashState.runMonthlyStartIdx = Math.max(0, maxIdx - 11);
-    } else {
-      dashState.runMonthlyEndIdx = Math.min(maxIdx, Math.max(0, dashState.runMonthlyEndIdx));
-      dashState.runMonthlyStartIdx = Math.min(dashState.runMonthlyEndIdx, Math.max(0, dashState.runMonthlyStartIdx));
-    }
-
-    if (
-      dashState.runMonthlyMode !== 'RANGE' &&
-      !runYears.includes(Number(dashState.runMonthlyMode))
-    ) {
-      dashState.runMonthlyMode = 'RANGE';
-    }
-
-    function computeSeries() {
-      if (dashState.runMonthlyMode !== 'RANGE') {
-        const yr = String(dashState.runMonthlyMode);
-        const miles = new Array(12).fill(0);
-        const freq = new Array(12).fill(0);
-        allRunsForPerson.forEach((r) => {
-          if (!String(r.date || '').startsWith(`${yr}-`)) return;
-          const m = Number(String(r.date || '').slice(5, 7)) - 1;
-          if (m >= 0 && m < 12) {
-            miles[m] += Number(r.distanceMi) || 0;
-            freq[m] += 1;
-          }
-        });
-        return {
-          labels: MONTH_NAMES,
-          miles: miles.map((v) => Math.round(v * 10) / 10),
-          freq,
-          subtitle: `${yr} monthly distance (bars) vs. run frequency (line).`,
-        };
-      }
-
-      const slice = timeline.slice(dashState.runMonthlyStartIdx, dashState.runMonthlyEndIdx + 1);
+    const computeSeries = (sIdx, eIdx) => {
+      const slice = timeline.slice(sIdx, eIdx + 1);
       const startLbl = slice[0]?.label || '';
       const endLbl = slice[slice.length - 1]?.label || '';
       return {
@@ -1269,16 +1532,9 @@
             ? `${startLbl} — ${endLbl} (${slice.length} mo) • total distance (bars) vs. run count (line).`
             : 'Monthly distance (bars) vs. run frequency (line).',
       };
-    }
+    };
 
-    const initial = computeSeries();
-    const isRangeMode = dashState.runMonthlyMode === 'RANGE';
-    const showSlider = isRangeMode && timeline.length > 1;
-    const startPct = maxIdx > 0 ? (dashState.runMonthlyStartIdx / maxIdx) * 100 : 0;
-    const endPct = maxIdx > 0 ? (dashState.runMonthlyEndIdx / maxIdx) * 100 : 100;
-    const startLabel = timeline[dashState.runMonthlyStartIdx]?.label || '';
-    const endLabel = timeline[dashState.runMonthlyEndIdx]?.label || '';
-    const monthSpan = dashState.runMonthlyEndIdx - dashState.runMonthlyStartIdx + 1;
+    const initial = computeSeries(win.startIdx, win.endIdx);
 
     root.innerHTML = `
       <div class="card-header">
@@ -1286,43 +1542,9 @@
           <h2 class="card-title">Monthly Distance &amp; Frequency</h2>
           <p class="card-subtitle" id="runMonthlyFreqSubtitle">${escapeHtml(initial.subtitle)}</p>
         </div>
-        <select id="runMonthlyYearSelect" class="select year-select" aria-label="Monthly Distance Year or Custom Range">
-          <option value="RANGE" ${isRangeMode ? 'selected' : ''}>Custom Range (Slider)</option>
-          ${runYears
-            .map(
-              (y) =>
-                `<option value="${y}" ${String(dashState.runMonthlyMode) === String(y) ? 'selected' : ''}>${y} (Jan–Dec)</option>`
-            )
-            .join('')}
-        </select>
       </div>
 
-      ${
-        showSlider
-          ? `
-        <div class="range-slider-panel">
-          <div class="range-slider-top">
-            <span class="range-pill" id="runFreqRangeLabel">${escapeHtml(startLabel)} — ${escapeHtml(endLabel)} (${monthSpan} mo)</span>
-            <div class="range-presets">
-              <button type="button" class="btn btn-ghost range-preset-btn" data-run-preset="6">6M</button>
-              <button type="button" class="btn btn-ghost range-preset-btn" data-run-preset="12">12M</button>
-              <button type="button" class="btn btn-ghost range-preset-btn" data-run-preset="all">All</button>
-            </div>
-          </div>
-          <div class="dual-range-wrap">
-            <div class="dual-range-track"></div>
-            <div class="dual-range-fill" id="runFreqRangeFill" style="left:${startPct}%;width:${Math.max(0, endPct - startPct)}%;"></div>
-            <input type="range" id="runFreqRangeStart" class="dual-range-input" min="0" max="${maxIdx}" step="1" value="${dashState.runMonthlyStartIdx}" aria-label="Start month" />
-            <input type="range" id="runFreqRangeEnd" class="dual-range-input" min="0" max="${maxIdx}" step="1" value="${dashState.runMonthlyEndIdx}" aria-label="End month" />
-          </div>
-          <div class="range-slider-bounds">
-            <span>${escapeHtml(timeline[0]?.label || '')}</span>
-            <span>${escapeHtml(timeline[maxIdx]?.label || '')}</span>
-          </div>
-        </div>
-      `
-          : ''
-      }
+      ${buildMonthRangeSliderHTML('runMonthlySlider', timeline, win)}
 
       ${
         allRunsForPerson.length === 0
@@ -1330,11 +1552,6 @@
           : '<div class="chart-wrap-tall"><canvas id="runningMonthlyFreqChart" aria-label="Monthly Distance and Frequency Chart"></canvas></div>'
       }
     `;
-
-    root.querySelector('#runMonthlyYearSelect')?.addEventListener('change', (e) => {
-      dashState.runMonthlyMode = e.target.value;
-      renderRunningMonthlyFreq(allRunsForPerson, runYears);
-    });
 
     destroyChart('runMonthlyFreq');
     const canvas = document.getElementById('runningMonthlyFreqChart');
@@ -1396,69 +1613,26 @@
       });
     }
 
-    if (showSlider) {
-      const startInput = root.querySelector('#runFreqRangeStart');
-      const endInput = root.querySelector('#runFreqRangeEnd');
-      const fillEl = root.querySelector('#runFreqRangeFill');
-      const labelEl = root.querySelector('#runFreqRangeLabel');
-      const subEl = root.querySelector('#runMonthlyFreqSubtitle');
+    const subEl = root.querySelector('#runMonthlyFreqSubtitle');
+    const applyLive = (sIdx, eIdx) => {
+      const next = computeSeries(sIdx, eIdx);
+      if (subEl) subEl.textContent = next.subtitle;
+      const chart = dashState.charts.runMonthlyFreq;
+      if (chart) {
+        chart.data.labels = next.labels;
+        chart.data.datasets[0].data = next.miles;
+        chart.data.datasets[1].data = next.freq;
+        chart.update('none');
+      }
+    };
 
-      const syncSliderLive = (changed) => {
-        let sIdx = Number(startInput.value);
-        let eIdx = Number(endInput.value);
-        if (sIdx > eIdx) {
-          if (changed === 'start') {
-            sIdx = eIdx;
-            startInput.value = String(sIdx);
-          } else {
-            eIdx = sIdx;
-            endInput.value = String(eIdx);
-          }
-        }
-        dashState.runMonthlyStartIdx = sIdx;
-        dashState.runMonthlyEndIdx = eIdx;
-
-        const leftPct = maxIdx > 0 ? (sIdx / maxIdx) * 100 : 0;
-        const rightPct = maxIdx > 0 ? (eIdx / maxIdx) * 100 : 100;
-        if (fillEl) {
-          fillEl.style.left = `${leftPct}%`;
-          fillEl.style.width = `${Math.max(0, rightPct - leftPct)}%`;
-        }
-
-        const next = computeSeries();
-        const span = eIdx - sIdx + 1;
-        if (labelEl) {
-          labelEl.textContent = `${timeline[sIdx]?.label || ''} — ${timeline[eIdx]?.label || ''} (${span} mo)`;
-        }
-        if (subEl) subEl.textContent = next.subtitle;
-
-        const chart = dashState.charts.runMonthlyFreq;
-        if (chart) {
-          chart.data.labels = next.labels;
-          chart.data.datasets[0].data = next.miles;
-          chart.data.datasets[1].data = next.freq;
-          chart.update('none');
-        }
-      };
-
-      startInput?.addEventListener('input', () => syncSliderLive('start'));
-      endInput?.addEventListener('input', () => syncSliderLive('end'));
-
-      root.querySelectorAll('[data-run-preset]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const preset = btn.getAttribute('data-run-preset');
-          if (preset === 'all') {
-            startInput.value = '0';
-            endInput.value = String(maxIdx);
-          } else {
-            const count = Number(preset) || 12;
-            endInput.value = String(maxIdx);
-            startInput.value = String(Math.max(0, maxIdx - (count - 1)));
-          }
-          syncSliderLive('end');
-        });
-      });
-    }
+    bindMonthRangeSlider(root, {
+      id: 'runMonthlySlider',
+      rangeKey: 'runMonthly',
+      timeline,
+      onLive: applyLive,
+      onCommit: applyLive,
+    });
   }
 
   function renderRunningScatterplot(filteredRuns) {
@@ -1673,25 +1847,16 @@
           },
         });
       } else {
-        // Monthly Elevation Gain bar chart
-        let labels = MONTH_NAMES;
-        let series = new Array(12).fill(0);
-        if (dashState.runPeriod !== 'ALL') {
-          elevRuns.forEach((r) => {
-            const m = Number(String(r.date || '').slice(5, 7)) - 1;
-            if (m >= 0 && m < 12) series[m] += Number(r.elevationFt) || 0;
-          });
-        } else {
-          const map = {};
-          elevRuns.forEach((r) => {
-            const ym = String(r.date || '').slice(0, 7);
-            if (!/^\d{4}-\d{2}$/.test(ym)) return;
-            map[ym] = (map[ym] || 0) + (Number(r.elevationFt) || 0);
-          });
-          const keys = Object.keys(map).sort().slice(-12);
-          labels = keys.map((ym) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} '${ym.slice(2, 4)}`);
-          series = keys.map((ym) => Math.round(map[ym]));
-        }
+        // Monthly Elevation Gain bar chart (latest 12 active months within filtered range)
+        const map = {};
+        elevRuns.forEach((r) => {
+          const ym = String(r.date || '').slice(0, 7);
+          if (!/^\d{4}-\d{2}$/.test(ym)) return;
+          map[ym] = (map[ym] || 0) + (Number(r.elevationFt) || 0);
+        });
+        const keys = Object.keys(map).sort().slice(-12);
+        const labels = keys.map((ym) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} '${ym.slice(2, 4)}`);
+        const series = keys.map((ym) => Math.round(map[ym]));
 
         dashState.charts.runElevation = new global.Chart(canvas.getContext('2d'), {
           type: 'bar',
@@ -1740,6 +1905,8 @@
     const allSwimsAny = (data.cardio || []).filter((c) => isSwimActivity(c.activity));
     const swimYears = getYearsFromRows(allSwimsAny, [2027, 2026]);
     const personSwims = allSwimsAny.filter((c) => dashState.swimPerson === 'All' || c.person === dashState.swimPerson);
+    const swimTimeline = buildMonthTimeline(personSwims);
+    const swimWin = resolveRangeWindow('swimTracker', dashState.swimPerson, swimTimeline, null);
 
     if (!dashState.swimHeatmapYear || !swimYears.includes(dashState.swimHeatmapYear)) {
       dashState.swimHeatmapYear = getLatestDataYear(personSwims.length ? personSwims : allSwimsAny, 2027);
@@ -1747,9 +1914,7 @@
 
     renderSwimmingHeatmap(personSwims, swimYears, data, settings);
 
-    const trackerSwims = personSwims.filter(
-      (c) => dashState.swimTrackerYear === 'ALL' || String(c.date || '').startsWith(`${dashState.swimTrackerYear}-`)
-    );
+    const trackerSwims = filterRowsByYM(personSwims, swimWin.startYM, swimWin.endYM);
 
     renderScopedCardioTracker({
       rootId: 'swimmingCardioTrackerRoot',
@@ -1766,15 +1931,13 @@
       metric: dashState.swimTrackerMetric,
       search: dashState.swimTrackerSearch,
       limit: dashState.swimTrackerLimit,
-      yearLabel: dashState.swimTrackerYear === 'ALL' ? 'All Time' : dashState.swimTrackerYear,
+      yearLabel: swimWin.isAllTime ? 'All Time' : `${swimWin.startLabel} — ${swimWin.endLabel}`,
       showOwnFilters: true,
       selectedPerson: dashState.swimPerson,
-      selectedYear: dashState.swimTrackerYear,
-      availableYears: swimYears.map(String),
+      rangeSlider: { id: 'swimTrackerSlider', rangeKey: 'swimTracker', timeline: swimTimeline, win: swimWin },
       settings,
       onUpdate: (patch) => {
         if (patch.person !== undefined) dashState.swimPerson = patch.person;
-        if (patch.year !== undefined) dashState.swimTrackerYear = patch.year;
         if (patch.metric !== undefined) dashState.swimTrackerMetric = patch.metric;
         if (patch.search !== undefined) dashState.swimTrackerSearch = patch.search;
         if (patch.limit !== undefined) dashState.swimTrackerLimit = patch.limit;
@@ -1857,11 +2020,10 @@
             <button type="button" class="segmented-btn ${dashState.swimPerson === 'Her' ? 'is-active' : ''}" data-swim-person="Her">${escapeHtml(herLabel)}</button>
             <button type="button" class="segmented-btn ${dashState.swimPerson === 'All' ? 'is-active' : ''}" data-swim-person="All">All</button>
           </div>
-          <select id="swimHeatmapYearSelect" class="select year-select" aria-label="Swim Year">
-            ${swimYears.map((y) => `<option value="${y}" ${year === y ? 'selected' : ''}>${y}</option>`).join('')}
-          </select>
         </div>
       </div>
+
+      ${buildYearSliderHTML('swimHeatmapYearSlider', swimYears, year)}
 
       <div class="stat-grid">
         <div class="stat-tile">
@@ -1892,9 +2054,9 @@
           <span>Tap any square for swim details</span>
           <div class="legend-swatches">
             <span>0</span><span class="legend-box" style="background:var(--hm-0)"></span>
-            <span>&lt;800m</span><span class="legend-box" style="background:#336a6b"></span>
-            <span>800–1500m</span><span class="legend-box" style="background:#6cbec0"></span>
-            <span>1500m+</span><span class="legend-box" style="background:#a7e2e3"></span>
+            <span>&lt;800m</span><span class="legend-box" style="background:var(--hm-1)"></span>
+            <span>800–1500m</span><span class="legend-box" style="background:var(--hm-2)"></span>
+            <span>1500m+</span><span class="legend-box" style="background:var(--hm-3)"></span>
           </div>
         </div>
         <div id="swimHeatmapDayDetail" class="day-detail-box">${renderSwimDayBox(activeDate)}</div>
@@ -1908,8 +2070,8 @@
       });
     });
 
-    root.querySelector('#swimHeatmapYearSelect')?.addEventListener('change', (e) => {
-      dashState.swimHeatmapYear = Number(e.target.value) || 2027;
+    bindYearSlider(root, 'swimHeatmapYearSlider', swimYears, (yr) => {
+      dashState.swimHeatmapYear = yr;
       dashState.swimHeatmapSelectedDate = null;
       renderSwimmingHeatmap(personSwims, swimYears, data, settings);
     });
@@ -2003,16 +2165,10 @@
         </div>
         ${
           opts.showOwnFilters
-            ? `<div class="dash-controls-row">
-                 <div class="segmented is-compact">
-                   <button type="button" class="segmented-btn ${opts.selectedPerson === 'Me' ? 'is-active' : ''}" data-sc-person="Me">${escapeHtml(meLabel)}</button>
-                   <button type="button" class="segmented-btn ${opts.selectedPerson === 'Her' ? 'is-active' : ''}" data-sc-person="Her">${escapeHtml(herLabel)}</button>
-                   <button type="button" class="segmented-btn ${opts.selectedPerson === 'All' ? 'is-active' : ''}" data-sc-person="All">All</button>
-                 </div>
-                 <select class="select year-select" data-sc-year aria-label="Timeframe">
-                   <option value="ALL" ${opts.selectedYear === 'ALL' ? 'selected' : ''}>All Time</option>
-                   ${(opts.availableYears || []).map((y) => `<option value="${y}" ${opts.selectedYear === y ? 'selected' : ''}>${y}</option>`).join('')}
-                 </select>
+            ? `<div class="segmented is-compact">
+                 <button type="button" class="segmented-btn ${opts.selectedPerson === 'Me' ? 'is-active' : ''}" data-sc-person="Me">${escapeHtml(meLabel)}</button>
+                 <button type="button" class="segmented-btn ${opts.selectedPerson === 'Her' ? 'is-active' : ''}" data-sc-person="Her">${escapeHtml(herLabel)}</button>
+                 <button type="button" class="segmented-btn ${opts.selectedPerson === 'All' ? 'is-active' : ''}" data-sc-person="All">All</button>
                </div>`
             : `<div class="segmented is-compact" role="group" aria-label="Chart Metric">
                  <button type="button" class="segmented-btn ${opts.metric === 'distance' ? 'is-active' : ''}" data-sc-metric="distance">Distance</button>
@@ -2021,6 +2177,8 @@
                </div>`
         }
       </div>
+
+      ${opts.rangeSlider ? buildMonthRangeSliderHTML(opts.rangeSlider.id, opts.rangeSlider.timeline, opts.rangeSlider.win) : ''}
 
       ${
         opts.showOwnFilters
@@ -2110,9 +2268,14 @@
     root.querySelectorAll('[data-sc-person]').forEach((btn) => {
       btn.addEventListener('click', () => opts.onUpdate({ person: btn.getAttribute('data-sc-person'), limit: 25 }));
     });
-    root.querySelector('[data-sc-year]')?.addEventListener('change', (e) => {
-      opts.onUpdate({ year: e.target.value, limit: 25 });
-    });
+    if (opts.rangeSlider) {
+      bindMonthRangeSlider(root, {
+        id: opts.rangeSlider.id,
+        rangeKey: opts.rangeSlider.rangeKey,
+        timeline: opts.rangeSlider.timeline,
+        onCommit: () => opts.onUpdate({ limit: 25 }),
+      });
+    }
     root.querySelectorAll('[data-sc-metric]').forEach((btn) => {
       btn.addEventListener('click', () => opts.onUpdate({ metric: btn.getAttribute('data-sc-metric') }));
     });
@@ -2335,11 +2498,10 @@
             <button type="button" class="segmented-btn ${dashState.liftHeatmapFilter === 'Me' ? 'is-active' : ''}" data-lift-hm="Me">${escapeHtml(meLabel)}</button>
             <button type="button" class="segmented-btn ${dashState.liftHeatmapFilter === 'Together' ? 'is-active' : ''}" data-lift-hm="Together">Together</button>
           </div>
-          <select id="liftHeatmapYearSelect" class="select year-select" aria-label="Lifting Year">
-            ${years.map((y) => `<option value="${y}" ${year === y ? 'selected' : ''}>${y}</option>`).join('')}
-          </select>
         </div>
       </div>
+
+      ${buildYearSliderHTML('liftHeatmapYearSlider', years, year)}
 
       <div class="stat-grid">
         <div class="stat-tile">
@@ -2370,9 +2532,9 @@
           <span>Tap any square for lift details</span>
           <div class="legend-swatches">
             <span>Rest</span><span class="legend-box" style="background:var(--hm-0)"></span>
-            <span>1 lift</span><span class="legend-box" style="background:#3d7570"></span>
-            <span>2 lifts</span><span class="legend-box" style="background:#a7e2e3"></span>
-            <span>3+ lifts</span><span class="legend-box" style="background:#efea5a"></span>
+            <span>1 lift</span><span class="legend-box" style="background:var(--hm-1)"></span>
+            <span>2 lifts</span><span class="legend-box" style="background:var(--hm-2)"></span>
+            <span>3+ lifts</span><span class="legend-box" style="background:var(--hm-3)"></span>
           </div>
         </div>
         <div id="liftHeatmapDayDetail" class="day-detail-box">${renderLiftDayBox(activeDate)}</div>
@@ -2386,8 +2548,8 @@
       });
     });
 
-    root.querySelector('#liftHeatmapYearSelect')?.addEventListener('change', (e) => {
-      dashState.liftHeatmapYear = Number(e.target.value) || 2027;
+    bindYearSlider(root, 'liftHeatmapYearSlider', years, (yr) => {
+      dashState.liftHeatmapYear = yr;
       dashState.liftHeatmapSelectedDate = null;
       renderLiftingHeatmap(data, settings);
     });
@@ -2576,7 +2738,7 @@
               pointRadius: 5,
               pointHoverRadius: 7,
               pointBackgroundColor: colors.strengthLine,
-              pointBorderColor: '#254441',
+              pointBorderColor: colors.pointBorder,
               pointBorderWidth: 2,
             },
           ],

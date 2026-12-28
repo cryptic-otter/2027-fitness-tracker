@@ -40,6 +40,37 @@
     }
   }
 
+  function applyColorScheme(schemeId) {
+    const schemes = App.Config.COLOR_SCHEMES || [];
+    const found = schemes.find((s) => s.id === schemeId) || schemes[0];
+    const id = found ? found.id : 'slate-banana';
+    document.documentElement.setAttribute('data-palette', id);
+
+    if (found && Array.isArray(found.swatches)) {
+      const d1 = document.getElementById('paletteDot1');
+      const d2 = document.getElementById('paletteDot2');
+      const d3 = document.getElementById('paletteDot3');
+      if (d1) d1.style.background = found.swatches[0];
+      if (d2) d2.style.background = found.swatches[1];
+      if (d3) d3.style.background = found.swatches[2];
+      const btn = document.getElementById('cyclePaletteBtn');
+      if (btn) btn.title = `Color Scheme: ${found.name} (click to switch)`;
+    }
+    return found;
+  }
+
+  function cycleColorScheme() {
+    const schemes = App.Config.COLOR_SCHEMES || [];
+    if (!schemes.length) return;
+    const currentId = (state.settings && state.settings.colorScheme) || schemes[0].id;
+    const idx = schemes.findIndex((s) => s.id === currentId);
+    const next = schemes[(idx + 1) % schemes.length];
+    state.settings = App.Storage.saveSettings({ colorScheme: next.id });
+    applyColorScheme(next.id);
+    renderAll();
+    showToast(`Color scheme: ${next.name}`);
+  }
+
   function updateStatusUI() {
     const pill = document.getElementById('syncStatusPill');
     const text = document.getElementById('syncStatusText');
@@ -168,11 +199,13 @@
     });
 
     document.getElementById('refreshBtn')?.addEventListener('click', () => refreshData(false));
+    document.getElementById('cyclePaletteBtn')?.addEventListener('click', cycleColorScheme);
   }
 
   function init() {
     state.settings = App.Storage.getSettings();
     applyTheme(state.settings.theme);
+    applyColorScheme(state.settings.colorScheme);
     bindGlobalEvents();
     refreshData(true);
   }
@@ -181,6 +214,8 @@
   App.UI = {
     showToast,
     applyTheme,
+    applyColorScheme,
+    cycleColorScheme,
     setView,
     setLogTab,
     openSettings,

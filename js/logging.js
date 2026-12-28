@@ -186,7 +186,7 @@
   function renderWeightsRecent(weights, settings) {
     const list = document.getElementById('weightsRecentList');
     if (!list) return;
-    const recent = sortNewestFirst(weights).slice(0, 5);
+    const recent = sortNewestFirst(weights).slice(0, 3);
     if (!recent.length) {
       list.innerHTML = '<div class="field-hint">No lifts logged yet.</div>';
       return;
@@ -627,7 +627,7 @@
   function renderCardioRecent(cardio, settings) {
     const list = document.getElementById('cardioRecentList');
     if (!list) return;
-    const recent = sortNewestFirst(cardio).slice(0, 5);
+    const recent = sortNewestFirst(cardio).slice(0, 3);
     if (!recent.length) {
       list.innerHTML = '<div class="field-hint">No cardio sessions logged yet.</div>';
       return;
@@ -928,7 +928,7 @@
   function renderSupplementalRecent(supplemental, settings) {
     const list = document.getElementById('supplementalRecentList');
     if (!list) return;
-    const recent = sortNewestFirst(supplemental).slice(0, 5);
+    const recent = sortNewestFirst(supplemental).slice(0, 3);
     if (!recent.length) {
       list.innerHTML = '<div class="field-hint">No supplemental sessions logged yet.</div>';
       return;

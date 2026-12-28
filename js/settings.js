@@ -98,6 +98,26 @@
               </label>
             </div>
 
+            <div class="field">
+              <span class="field-label">Color Scheme</span>
+              <div class="palette-picker-grid" role="radiogroup" aria-label="Color Scheme">
+                ${(App.Config.COLOR_SCHEMES || [])
+                  .map((scheme) => {
+                    const checked = (s.colorScheme || 'slate-banana') === scheme.id;
+                    return `
+                      <label class="palette-card ${checked ? 'is-selected' : ''}">
+                        <input type="radio" name="cfgColorScheme" value="${escapeHtml(scheme.id)}" ${checked ? 'checked' : ''} class="sr-only" />
+                        <span class="palette-card-swatches">
+                          ${scheme.swatches.map((hex) => `<span class="palette-swatch" style="background:${hex};"></span>`).join('')}
+                        </span>
+                        <span class="palette-card-name">${escapeHtml(scheme.name)}</span>
+                      </label>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+
             <div class="form-row-2">
               <label class="field">
                 <span class="field-label">Display Name for "Me"</span>
@@ -182,6 +202,16 @@
       }
     });
 
+    form?.querySelectorAll('input[name="cfgColorScheme"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        form.querySelectorAll('.palette-card').forEach((card) => {
+          card.classList.toggle('is-selected', Boolean(card.querySelector('input:checked')));
+        });
+        // Live preview immediately as user taps a palette!
+        App.UI.applyColorScheme(radio.value);
+      });
+    });
+
     form?.addEventListener('submit', (e) => {
       e.preventDefault();
 
@@ -204,6 +234,7 @@
         syncPasscode,
         defaultPerson: document.getElementById('cfgDefaultPerson')?.value || 'Me',
         theme: document.getElementById('cfgTheme')?.value || 'system',
+        colorScheme: form.querySelector('input[name="cfgColorScheme"]:checked')?.value || 'slate-banana',
         meLabel: (document.getElementById('cfgMeLabel')?.value || 'Me').trim() || 'Me',
         herLabel: (document.getElementById('cfgHerLabel')?.value || 'Her').trim() || 'Her',
         dailyGoalMinutes: Math.max(5, Number(document.getElementById('cfgDailyGoal')?.value) || 30),
@@ -213,6 +244,7 @@
 
       App.State.settings = updated;
       App.UI.applyTheme(updated.theme);
+      App.UI.applyColorScheme(updated.colorScheme);
       App.UI.closeSettings();
       App.UI.showToast('Settings saved');
       App.UI.refreshData(true);
