@@ -56,10 +56,15 @@
     ];
 
     const cardio = [
-      // Late 2026 baseline runs & swims (for multi-year comparison in Demo Mode)
+      // Historical 2023–2026 baseline runs & swims (for multi-year comparison in Demo Mode)
+      { date: '2023-06-27', person: 'Me', activity: 'Run', durationMin: 24, distanceMi: 3.0, pace: '8:00 /mi', elevationFt: 110, source: 'Watch', notes: 'Summer starter run' },
+      { date: '2023-10-14', person: 'Me', activity: 'Run', durationMin: 58, distanceMi: 6.5, pace: '8:55 /mi', elevationFt: 240, source: 'Watch', notes: 'Crisp fall loop' },
+      { date: '2024-04-20', person: 'Me', activity: 'Run', durationMin: 84, distanceMi: 9.2, pace: '9:08 /mi', elevationFt: 350, source: 'Watch', notes: 'Spring long run' },
+      { date: '2025-09-12', person: 'Me', activity: 'Run', durationMin: 122, distanceMi: 13.5, pace: '9:02 /mi', elevationFt: 480, source: 'Watch', notes: 'Half-marathon distance build' },
       { date: '2026-01-12', person: 'Me', activity: 'Run', durationMin: 40, distanceMi: 4.1, pace: '9:45 /mi', elevationFt: 165, source: 'Watch', notes: 'Winter base miles' },
       { date: '2026-02-08', person: 'Me', activity: 'Run', durationMin: 52, distanceMi: 5.5, pace: '9:27 /mi', elevationFt: 240, source: 'Watch', notes: 'Park hills' },
       { date: '2026-03-14', person: 'Me', activity: 'Run', durationMin: 60, distanceMi: 6.4, pace: '9:23 /mi', elevationFt: 295, source: 'Watch', notes: 'Spring build' },
+      { date: '2026-10-18', person: 'Me', activity: 'Run', durationMin: 152, distanceMi: 16.5, pace: '9:13 /mi', elevationFt: 590, source: 'Watch', notes: 'Peak long run' },
       { date: '2026-09-09', person: 'Me', activity: 'Swim', durationMin: 19.2, distanceMi: 0.51, pace: '2:20 /100m', elevationFt: 0, source: 'Watch', notes: '825 m swim • Pool' },
 
       // January 2027 runs & cardio

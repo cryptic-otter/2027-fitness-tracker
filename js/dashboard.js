@@ -26,12 +26,10 @@
 
     // Running Tab
     runPerson: 'All', // 'Me' | 'Her' | 'All'
-    runHeatmapYear: null,
     runHeatmapSelectedDate: null,
+    runProgressYear: null,
+    runScatterDist: 'ALL', // 'ALL' | '<5' | '5-8' | '8-12' | '12-16' | '16+'
     runElevMode: 'monthly', // 'monthly' | 'scatter'
-    runTrackerMetric: 'distance', // 'distance' | 'duration' | 'sessions'
-    runTrackerSearch: '',
-    runTrackerLimit: 25,
 
     // Swimming Tab
     swimPerson: 'All', // 'Me' | 'Her' | 'All'
@@ -236,7 +234,7 @@
      Shared Slider Controls (Dual-Handle Month Range & Single-Year Timeline)
      ========================================================================== */
 
-  function buildMonthTimeline(rows) {
+  function buildMonthTimeline(rows, minYear) {
     let minYM = null;
     let maxYM = null;
     (rows || []).forEach((r) => {
@@ -246,6 +244,9 @@
       if (!maxYM || ym > maxYM) maxYM = ym;
     });
     if (!minYM || !maxYM) return [];
+    if (minYear && Number(minYM.slice(0, 4)) > minYear) {
+      minYM = `${minYear}-01`;
+    }
 
     const out = [];
     let [y, m] = minYM.split('-').map(Number);
@@ -317,7 +318,7 @@
     const maxIdx = win.maxIdx;
     const leftPct = maxIdx > 0 ? (win.startIdx / maxIdx) * 100 : 0;
     const rightPct = maxIdx > 0 ? (win.endIdx / maxIdx) * 100 : 100;
-    const distinctYears = Array.from(new Set(timeline.map((t) => t.year))).sort((a, b) => b - a).slice(0, 3);
+    const distinctYears = Array.from(new Set(timeline.map((t) => t.year))).sort((a, b) => b - a);
 
     return `
       <div class="range-slider-panel" data-slider-panel="${id}">
@@ -1047,47 +1048,23 @@
   function renderRunningTab(data, settings) {
     const allRunsForPerson = getRunningRows(data, dashState.runPerson, 'ALL');
     const allRunsAny = getRunningRows(data, 'All', 'ALL');
-    const runYears = getYearsFromRows(allRunsAny, [2027, 2026]);
-    const runTimeline = buildMonthTimeline(allRunsForPerson);
+    const runYears = getYearsFromRows(allRunsAny, [2027, 2026, 2023]);
+    const runTimeline = buildMonthTimeline(allRunsForPerson, 2023);
     const runWin = resolveRangeWindow('runPeriod', dashState.runPerson, runTimeline, null);
 
-    if (!dashState.runHeatmapYear || !runYears.includes(dashState.runHeatmapYear)) {
-      dashState.runHeatmapYear = getLatestDataYear(allRunsForPerson.length ? allRunsForPerson : allRunsAny, 2027);
+    const filteredRuns = filterRowsByYM(allRunsForPerson, runWin.startYM, runWin.endYM);
+    const heatmapYear = getLatestDataYear(filteredRuns.length ? filteredRuns : allRunsForPerson, 2027);
+
+    if (!dashState.runProgressYear || !runYears.includes(Number(dashState.runProgressYear))) {
+      dashState.runProgressYear = getLatestDataYear(allRunsForPerson.length ? allRunsForPerson : allRunsAny, 2027);
     }
 
-    const filteredRuns = filterRowsByYM(allRunsForPerson, runWin.startYM, runWin.endYM);
-
+    renderRunningHeatmap(allRunsForPerson, heatmapYear);
     renderRunningFilterBar(filteredRuns, runTimeline, runWin, data, settings);
-    renderRunningHeatmap(allRunsForPerson, runYears, data, settings);
-    renderRunningProgressGraphics(allRunsForPerson, filteredRuns, runYears, runWin, settings);
+    renderRunningProgressGraphics(allRunsForPerson, runYears, data, settings);
     renderRunningMonthlyFreq(allRunsForPerson);
-    renderRunningScatterplot(filteredRuns);
+    renderRunningScatterplot(allRunsForPerson);
     renderRunningElevation(filteredRuns, data, settings);
-    renderScopedCardioTracker({
-      rootId: 'runningCardioTrackerRoot',
-      chartKey: 'runTracker',
-      title: 'General Cardio Tracker — Running',
-      subtitle: 'Searchable running log & distance/time summary across all uploaded runs.',
-      rows: filteredRuns,
-      allSportRows: allRunsForPerson,
-      isSwim: false,
-      accentRgba: getChartColors().primaryBar,
-      accentHover: getChartColors().primaryHover,
-      accentTextVar: 'var(--race-strong)',
-      badgeClass: 'badge-race',
-      metric: dashState.runTrackerMetric,
-      search: dashState.runTrackerSearch,
-      limit: dashState.runTrackerLimit,
-      yearLabel: runWin.isAllTime ? 'All Time' : `${runWin.startLabel} — ${runWin.endLabel}`,
-      showOwnFilters: false,
-      settings,
-      onUpdate: (patch) => {
-        if (patch.metric !== undefined) dashState.runTrackerMetric = patch.metric;
-        if (patch.search !== undefined) dashState.runTrackerSearch = patch.search;
-        if (patch.limit !== undefined) dashState.runTrackerLimit = patch.limit;
-        renderRunningTab(data, settings);
-      },
-    });
   }
 
   function renderRunningFilterBar(runs, runTimeline, runWin, data, settings) {
@@ -1098,14 +1075,17 @@
     const herLabel = App.Storage.formatPersonLabel('Her', settings);
     const totalMiles = Math.round(runs.reduce((s, r) => s + (Number(r.distanceMi) || 0), 0) * 10) / 10;
     const totalMins = runs.reduce((s, r) => s + (Number(r.durationMin) || 0), 0);
+    const totalHours = Math.round((totalMins / 60) * 10) / 10;
+    const daysOfRunning = Math.round((totalMins / 1440) * 100) / 100;
+    const usCrossingPct = Math.round((totalMiles / 2802) * 1000) / 10;
     const totalElev = Math.round(runs.reduce((s, r) => s + (Number(r.elevationFt) || 0), 0));
     const avgPace = totalMiles > 0 ? formatPaceMinSec(totalMins / totalMiles) : '—';
 
     root.innerHTML = `
       <div class="card-header" style="margin-bottom:10px;">
         <div>
-          <h2 class="card-title">Running Analytics Dashboard</h2>
-          <p class="card-subtitle">Consistency, progress, pace vs. distance, elevation, and complete run log.</p>
+          <h2 class="card-title">Lifetime Running Analytics</h2>
+          <p class="card-subtitle">Lifetime totals, US crossing progress, running time, pace, and climbing.</p>
         </div>
         <div class="segmented is-compact" role="group" aria-label="Running Person Filter">
           <button type="button" class="segmented-btn ${dashState.runPerson === 'Me' ? 'is-active' : ''}" data-run-person="Me">${escapeHtml(meLabel)}</button>
@@ -1116,7 +1096,7 @@
 
       ${buildMonthRangeSliderHTML('runPeriodSlider', runTimeline, runWin)}
 
-      <div class="stat-grid">
+      <div class="stat-grid-5">
         <div class="stat-tile">
           <div class="stat-label">Runs</div>
           <div class="stat-value" style="color:var(--race-strong);">${runs.length.toLocaleString()}</div>
@@ -1125,7 +1105,12 @@
         <div class="stat-tile">
           <div class="stat-label">Total Distance</div>
           <div class="stat-value">${totalMiles.toLocaleString()} <span class="stat-denom">mi</span></div>
-          <div class="stat-sub">${Math.round((totalMins / 60) * 10) / 10} hrs moving</div>
+          <div class="stat-sub">${usCrossingPct}% across the US</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Total Time</div>
+          <div class="stat-value">${totalHours.toLocaleString()} <span class="stat-denom">hrs</span></div>
+          <div class="stat-sub">${daysOfRunning} days of running</div>
         </div>
         <div class="stat-tile">
           <div class="stat-label">Overall Avg Pace</div>
@@ -1143,7 +1128,6 @@
     root.querySelectorAll('[data-run-person]').forEach((btn) => {
       btn.addEventListener('click', () => {
         dashState.runPerson = btn.getAttribute('data-run-person');
-        dashState.runTrackerLimit = 25;
         renderRunningTab(data, settings);
       });
     });
@@ -1152,44 +1136,46 @@
       id: 'runPeriodSlider',
       rangeKey: 'runPeriod',
       timeline: runTimeline,
-      onCommit: () => {
-        dashState.runTrackerLimit = 25;
-        renderRunningTab(data, settings);
-      },
+      onCommit: () => renderRunningTab(data, settings),
     });
   }
 
-  function renderRunningHeatmap(allRunsForPerson, runYears, data, settings) {
+  function renderRunningHeatmap(allRunsForPerson, year) {
     const root = document.getElementById('runningHeatmapRoot');
     if (!root) return;
 
-    const year = dashState.runHeatmapYear || 2027;
     const prefix = `${year}-`;
     const allDays = getYearDays(year);
     const byDay = {};
     let totalMiles = 0;
     let totalMins = 0;
+    let runs5Plus = 0;
+    let runs10Plus = 0;
     let latestDate = null;
 
     allRunsForPerson.forEach((r) => {
       if (!r.date || !r.date.startsWith(prefix)) return;
-      if (!byDay[r.date]) byDay[r.date] = { miles: 0, mins: 0, elev: 0, items: [] };
+      if (!byDay[r.date]) byDay[r.date] = { miles: 0, mins: 0, elev: 0, runs: [] };
       const mi = Number(r.distanceMi) || 0;
       const min = Number(r.durationMin) || 0;
       const elev = Number(r.elevationFt) || 0;
       byDay[r.date].miles += mi;
       byDay[r.date].mins += min;
       byDay[r.date].elev += elev;
-      byDay[r.date].items.push(
-        `${r.activity} — ${mi} mi (${min} min${r.pace ? ', ' + r.pace : ''}${elev ? ', +' + elev + ' ft' : ''})`
-      );
+      byDay[r.date].runs.push({
+        distanceMi: mi,
+        durationMin: min,
+        pace: r.pace || (mi > 0 && min > 0 ? formatPaceMinSec(min / mi) : '—'),
+        elevationFt: elev,
+      });
       totalMiles += mi;
       totalMins += min;
+      if (mi >= 5) runs5Plus += 1;
+      if (mi >= 10) runs10Plus += 1;
       if (!latestDate || r.date > latestDate) latestDate = r.date;
     });
 
     const runDays = Object.keys(byDay).length;
-    const streaks = computeStreaks(allDays, (iso) => Boolean(byDay[iso]), latestDate, year);
     const activeDate =
       (dashState.runHeatmapSelectedDate && dashState.runHeatmapSelectedDate.startsWith(prefix) && dashState.runHeatmapSelectedDate) ||
       latestDate ||
@@ -1201,10 +1187,35 @@
       if (!d) return `<div class="day-detail-top"><strong>${escapeHtml(formatNiceDate(iso))}</strong><span class="badge">No Run</span></div>`;
       return `
         <div class="day-detail-top">
-          <strong>${escapeHtml(formatNiceDate(iso))} — ${Math.round(d.miles * 100) / 100} mi (${Math.round(d.mins)} min)</strong>
+          <strong>${escapeHtml(formatNiceDate(iso))}</strong>
           <span class="badge badge-race">🏃 Run Day</span>
         </div>
-        <ul class="day-detail-list">${d.items.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>
+        <div class="run-detail-table-wrap">
+          <table class="run-detail-table">
+            <thead>
+              <tr>
+                <th>Distance</th>
+                <th>Total Time</th>
+                <th>Pace</th>
+                <th>Elevation</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${d.runs
+                .map(
+                  (run) => `
+                <tr>
+                  <td><strong>${run.distanceMi} mi</strong></td>
+                  <td>${run.durationMin} min</td>
+                  <td>${escapeHtml(run.pace)}</td>
+                  <td>${run.elevationFt > 0 ? '+' + run.elevationFt.toLocaleString() + ' ft' : '—'}</td>
+                </tr>
+              `
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
       `;
     };
 
@@ -1224,12 +1235,10 @@
     root.innerHTML = `
       <div class="card-header">
         <div>
-          <h2 class="card-title">Running Consistency Heatmap (${year})</h2>
-          <p class="card-subtitle">Daily running calendar shaded by mileage.</p>
+          <h2 class="card-title">Running Consistency Heatmap</h2>
+          <p class="card-subtitle">${year} daily running calendar shaded by mileage.</p>
         </div>
       </div>
-
-      ${buildYearSliderHTML('runHeatmapYearSlider', runYears, year)}
 
       <div class="stat-grid">
         <div class="stat-tile">
@@ -1238,19 +1247,19 @@
           <div class="stat-sub">${Math.round((runDays / allDays.length) * 100)}% of days</div>
         </div>
         <div class="stat-tile">
-          <div class="stat-label">${year} Miles</div>
+          <div class="stat-label">Miles</div>
           <div class="stat-value">${Math.round(totalMiles * 10) / 10} <span class="stat-denom">mi</span></div>
-          <div class="stat-sub">${Math.round((totalMins / 60) * 10) / 10} hrs</div>
+          <div class="stat-sub">in ${year} • ${Math.round((totalMins / 60) * 10) / 10} hrs</div>
         </div>
         <div class="stat-tile">
-          <div class="stat-label">Run Streak</div>
-          <div class="stat-value">${streaks.current} <span class="stat-denom">days</span></div>
-          <div class="stat-sub">${escapeHtml(streaks.anchorLabel)}</div>
+          <div class="stat-label">5+ Mile Runs</div>
+          <div class="stat-value">${runs5Plus}</div>
+          <div class="stat-sub">Logged in ${year}</div>
         </div>
         <div class="stat-tile">
-          <div class="stat-label">Longest Streak</div>
-          <div class="stat-value">${streaks.longest} <span class="stat-denom">days</span></div>
-          <div class="stat-sub">Consecutive run days</div>
+          <div class="stat-label">10+ Mile Runs</div>
+          <div class="stat-value">${runs10Plus}</div>
+          <div class="stat-sub">Long runs in ${year}</div>
         </div>
       </div>
 
@@ -1269,12 +1278,6 @@
       </div>
     `;
 
-    bindYearSlider(root, 'runHeatmapYearSlider', runYears, (yr) => {
-      dashState.runHeatmapYear = yr;
-      dashState.runHeatmapSelectedDate = null;
-      renderRunningHeatmap(allRunsForPerson, runYears, data, settings);
-    });
-
     root.querySelector('#runHeatmapGrid')?.addEventListener('click', (e) => {
       const btn = e.target.closest('.hm-cell[data-date]');
       if (!btn) return;
@@ -1287,20 +1290,17 @@
     });
   }
 
-  function renderRunningProgressGraphics(allRunsForPerson, filteredRuns, runYears, runWin, settings) {
+  function renderRunningProgressGraphics(allRunsForPerson, runYears, data, settings) {
     const root = document.getElementById('runningProgressRoot');
     if (!root) return;
 
     const goalMiles = Number(settings.annualRunGoalMiles || 500);
-    const activeGoalYear =
-      runWin && runWin.endYM
-        ? Number(runWin.endYM.slice(0, 4))
-        : getLatestDataYear(allRunsForPerson, 2027);
+    const activeGoalYear = Number(dashState.runProgressYear) || getLatestDataYear(allRunsForPerson, 2027);
     const goalYearRuns = allRunsForPerson.filter((r) => String(r.date || '').startsWith(`${activeGoalYear}-`));
     const goalYearMiles = Math.round(goalYearRuns.reduce((s, r) => s + (Number(r.distanceMi) || 0), 0) * 10) / 10;
     const goalPct = Math.min(100, Math.round((goalYearMiles / Math.max(1, goalMiles)) * 100));
 
-    // Distance Distribution Buckets (across filteredRuns)
+    // Distance Distribution Buckets (for selected year in dropdown)
     const buckets = [
       { label: '< 3 mi', count: 0 },
       { label: '3 – 6 mi', count: 0 },
@@ -1310,7 +1310,7 @@
     let longestRun = null;
     let fastestRun = null;
 
-    filteredRuns.forEach((r) => {
+    goalYearRuns.forEach((r) => {
       const mi = Number(r.distanceMi) || 0;
       const min = Number(r.durationMin) || 0;
       if (mi < 3) buckets[0].count += 1;
@@ -1328,10 +1328,9 @@
     });
     const maxBucket = Math.max(1, ...buckets.map((b) => b.count));
 
-    // Cumulative multi-year mileage series (up to latest 4 years with run data)
     const yearsWithRuns = runYears.filter((y) =>
       allRunsForPerson.some((r) => String(r.date || '').startsWith(`${y}-`))
-    ).slice(0, 4);
+    ).slice(0, 5);
 
     root.innerHTML = `
       <div class="card-header">
@@ -1339,7 +1338,14 @@
           <h2 class="card-title">Running Progress Graphics</h2>
           <p class="card-subtitle">Annual mileage goal, cumulative year-over-year comparison, and distance distribution.</p>
         </div>
-        <button type="button" id="editRunGoalBtn" class="btn btn-ghost">Edit Goal</button>
+        <div class="dash-controls-row">
+          <select id="runProgressYearSelect" class="select year-select" aria-label="Running Progress Year">
+            ${runYears
+              .map((y) => `<option value="${y}" ${activeGoalYear === y ? 'selected' : ''}>${y}</option>`)
+              .join('')}
+          </select>
+          <button type="button" id="editRunGoalBtn" class="btn btn-ghost">Edit Goal</button>
+        </div>
       </div>
 
       <div class="progress-graphics-grid">
@@ -1361,7 +1367,7 @@
           </div>
           <div class="form-row-2" style="margin-top:12px;">
             <div class="stat-tile" style="padding:10px;">
-              <div class="stat-label">Longest Run</div>
+              <div class="stat-label">Longest Run (${activeGoalYear})</div>
               <div style="font-weight:800;font-size:1.05rem;">${longestRun ? longestRun.distanceMi + ' mi' : '—'}</div>
               <div class="stat-sub">${longestRun ? longestRun.date : 'No runs'}</div>
             </div>
@@ -1375,14 +1381,14 @@
 
         <div class="progress-card">
           <div class="progress-card-top">
-            <span class="progress-card-title">Run Distance Distribution</span>
-            <span class="field-hint">${filteredRuns.length} runs</span>
+            <span class="progress-card-title">${activeGoalYear} Distance Distribution</span>
+            <span class="field-hint">${goalYearRuns.length} runs</span>
           </div>
           <div class="bucket-list">
             ${buckets
               .map((b) => {
                 const barPct = Math.round((b.count / maxBucket) * 100);
-                const share = filteredRuns.length ? Math.round((b.count / filteredRuns.length) * 100) : 0;
+                const share = goalYearRuns.length ? Math.round((b.count / goalYearRuns.length) * 100) : 0;
                 return `
                   <div class="bucket-row">
                     <span class="bucket-label">${b.label}</span>
@@ -1407,6 +1413,11 @@
           : ''
       }
     `;
+
+    root.querySelector('#runProgressYearSelect')?.addEventListener('change', (e) => {
+      dashState.runProgressYear = Number(e.target.value) || activeGoalYear;
+      renderRunningProgressGraphics(allRunsForPerson, runYears, data, settings);
+    });
 
     root.querySelector('#editRunGoalBtn')?.addEventListener('click', () => App.UI.openSettings());
 
@@ -1472,7 +1483,7 @@
     }
   }
 
-  function buildContinuousRunMonths(runs) {
+  function buildContinuousRunMonths(runs, minYear) {
     const map = {};
     let minYM = null;
     let maxYM = null;
@@ -1488,6 +1499,9 @@
     });
 
     if (!minYM || !maxYM) return [];
+    if (minYear && Number(minYM.slice(0, 4)) > minYear) {
+      minYM = `${minYear}-01`;
+    }
 
     const out = [];
     let [y, m] = minYM.split('-').map(Number);
@@ -1516,8 +1530,8 @@
     const root = document.getElementById('runningMonthlyFreqRoot');
     if (!root) return;
 
-    const timeline = buildContinuousRunMonths(allRunsForPerson);
-    const win = resolveRangeWindow('runMonthly', dashState.runPerson, timeline, 12);
+    const timeline = buildContinuousRunMonths(allRunsForPerson, 2023);
+    const win = resolveRangeWindow('runMonthly', dashState.runPerson, timeline, null);
 
     const computeSeries = (sIdx, eIdx) => {
       const slice = timeline.slice(sIdx, eIdx + 1);
@@ -1635,15 +1649,29 @@
     });
   }
 
-  function renderRunningScatterplot(filteredRuns) {
+  function matchesScatterDistance(dist, filter) {
+    if (filter === '<5') return dist < 5;
+    if (filter === '5-8') return dist >= 5 && dist < 8;
+    if (filter === '8-12') return dist >= 8 && dist < 12;
+    if (filter === '12-16') return dist >= 12 && dist < 16;
+    if (filter === '16+') return dist >= 16;
+    return true;
+  }
+
+  function renderRunningScatterplot(allRunsForPerson) {
     const root = document.getElementById('runningScatterRoot');
     if (!root) return;
 
+    const timeline = buildMonthTimeline(allRunsForPerson, 2023);
+    const win = resolveRangeWindow('runScatter', dashState.runPerson, timeline, null);
+    const dateFiltered = filterRowsByYM(allRunsForPerson, win.startYM, win.endYM);
+
     const byYear = {};
-    filteredRuns.forEach((r) => {
+    dateFiltered.forEach((r) => {
       const dist = Number(r.distanceMi) || 0;
       const dur = Number(r.durationMin) || 0;
       if (dist <= 0.2 || dur <= 0) return;
+      if (!matchesScatterDistance(dist, dashState.runScatterDist)) return;
       const paceVal = dur / dist;
       if (!isFinite(paceVal) || paceVal < 4 || paceVal > 20) return;
       const yr = String(r.date || '').slice(0, 4) || 'Other';
@@ -1657,21 +1685,57 @@
 
     const years = Object.keys(byYear).sort((a, b) => b.localeCompare(a));
     const totalPoints = years.reduce((sum, y) => sum + byYear[y].length, 0);
+    const distOptions = [
+      { id: 'ALL', label: 'All' },
+      { id: '<5', label: '<5 mi' },
+      { id: '5-8', label: '5–8 mi' },
+      { id: '8-12', label: '8–12 mi' },
+      { id: '12-16', label: '12–16 mi' },
+      { id: '16+', label: '16+ mi' },
+    ];
 
     root.innerHTML = `
       <div class="card-header">
         <div>
           <h2 class="card-title">Pace vs. Distance Scatterplot</h2>
-          <p class="card-subtitle">Faster paces sit higher on the vertical axis; each dot is an individual run.</p>
+          <p class="card-subtitle">Faster paces sit higher on the vertical axis; filter by distance bucket or date range.</p>
         </div>
         <span class="badge badge-race">${totalPoints} runs plotted</span>
       </div>
+
+      <div class="scatter-filter-row">
+        <div class="scatter-pills" role="group" aria-label="Distance Filter">
+          ${distOptions
+            .map(
+              (opt) =>
+                `<button type="button" class="scatter-pill-btn ${dashState.runScatterDist === opt.id ? 'is-active' : ''}" data-scatter-dist="${opt.id}">${opt.label}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+
+      ${buildMonthRangeSliderHTML('runScatterSlider', timeline, win)}
+
       ${
         totalPoints === 0
-          ? '<p class="field-hint">Log runs with both distance and duration to view the Pace vs. Distance scatterplot.</p>'
+          ? '<p class="field-hint">No runs match this distance bucket and date range.</p>'
           : '<div class="chart-wrap-tall"><canvas id="runningScatterChart" aria-label="Pace vs Distance Scatterplot"></canvas></div>'
       }
     `;
+
+    root.querySelectorAll('[data-scatter-dist]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dashState.runScatterDist = btn.getAttribute('data-scatter-dist');
+        renderRunningScatterplot(allRunsForPerson);
+      });
+    });
+
+    bindMonthRangeSlider(root, {
+      id: 'runScatterSlider',
+      rangeKey: 'runScatter',
+      timeline,
+      onCommit: () => renderRunningScatterplot(allRunsForPerson),
+    });
 
     destroyChart('runScatter');
     const canvas = document.getElementById('runningScatterChart');
