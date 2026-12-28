@@ -16,10 +16,12 @@
   const YEAR_PALETTE_LIGHT = ['#254441', '#2c888c', '#b8b118', '#4d8f8a', '#6eb8ba', '#3e6e6a'];
 
   const dashState = {
-    // Home (All Activity)
+    // Overall (All Activity)
     homeFilter: 'Me', // 'Her' | 'Me' | 'Together'
     homeYear: 2027,
     homeSelectedDate: null,
+    overallCountPerson: 'All', // 'Me' | 'Her' | 'All'
+    overallCountPeriod: 'ALL', // 'ALL' | '2027' | '2026' | ...
 
     // Running Tab
     runPerson: 'All', // 'Me' | 'Her' | 'All'
@@ -53,6 +55,7 @@
     strengthMetric: 'weight', // 'weight' | 'e1rm' | 'volume'
 
     charts: {
+      overallActivityDays: null,
       runCumulative: null,
       runMonthlyFreq: null,
       runScatter: null,
@@ -353,8 +356,13 @@
     `;
   }
 
+  function renderOverallTab(data, settings) {
+    renderHomeMovement(data, settings);
+    renderOverallActivityDays(data, settings);
+  }
+
   function renderHomeMovement(data, settings) {
-    const root = document.getElementById('homeMovementRoot');
+    const root = document.getElementById('overallMovementRoot');
     if (!root) return;
 
     const allRows = (data.weights || []).concat(data.cardio || [], data.supplemental || []);
@@ -531,6 +539,186 @@
       const box = root.querySelector('#homeDayDetail');
       if (box) box.innerHTML = renderHomeDayDetail(dayRecords[iso], dashState.homeFilter, settings, goal);
     });
+  }
+
+  function renderOverallActivityDays(data, settings) {
+    const root = document.getElementById('overallActivityDaysRoot');
+    if (!root) return;
+
+    const allRows = (data.weights || []).concat(data.cardio || [], data.supplemental || []);
+    const years = getYearsFromRows(allRows, [2027, 2026]);
+    if (dashState.overallCountPeriod !== 'ALL' && !years.includes(Number(dashState.overallCountPeriod))) {
+      dashState.overallCountPeriod = 'ALL';
+    }
+
+    const meLabel = App.Storage.formatPersonLabel('Me', settings);
+    const herLabel = App.Storage.formatPersonLabel('Her', settings);
+    const periodPrefix = dashState.overallCountPeriod === 'ALL' ? '' : `${dashState.overallCountPeriod}-`;
+
+    const matchesPerson = (personVal, allowBoth) => {
+      if (dashState.overallCountPerson === 'All') return true;
+      if (allowBoth && personVal === 'Both') return true;
+      return personVal === dashState.overallCountPerson;
+    };
+
+    const matchesPeriod = (dateStr) => {
+      if (!dateStr) return false;
+      return !periodPrefix || String(dateStr).startsWith(periodPrefix);
+    };
+
+    // Track unique calendar dates (YYYY-MM-DD) per activity category so 2+ logs on 1 day count as 1 day
+    const buckets = {
+      running: { label: 'Running', days: new Set(), entries: 0 },
+      swimming: { label: 'Swimming', days: new Set(), entries: 0 },
+      lifting: { label: 'Lifting', days: new Set(), entries: 0 },
+      otherCardio: { label: 'Other Cardio', days: new Set(), entries: 0 },
+      supplemental: { label: 'Supplemental', days: new Set(), entries: 0 },
+    };
+
+    (data.cardio || []).forEach((c) => {
+      if (!matchesPeriod(c.date) || !matchesPerson(c.person, false)) return;
+      if (isRunActivity(c.activity)) {
+        buckets.running.days.add(c.date);
+        buckets.running.entries += 1;
+      } else if (isSwimActivity(c.activity)) {
+        buckets.swimming.days.add(c.date);
+        buckets.swimming.entries += 1;
+      } else {
+        buckets.otherCardio.days.add(c.date);
+        buckets.otherCardio.entries += 1;
+      }
+    });
+
+    (data.weights || []).forEach((w) => {
+      if (!matchesPeriod(w.date) || !matchesPerson(w.person, false)) return;
+      buckets.lifting.days.add(w.date);
+      buckets.lifting.entries += 1;
+    });
+
+    (data.supplemental || []).forEach((s) => {
+      if (!matchesPeriod(s.date) || !matchesPerson(s.person, true)) return;
+      buckets.supplemental.days.add(s.date);
+      buckets.supplemental.entries += 1;
+    });
+
+    const categories = [buckets.running, buckets.swimming, buckets.lifting];
+    if (buckets.otherCardio.days.size > 0) categories.push(buckets.otherCardio);
+    if (buckets.supplemental.days.size > 0) categories.push(buckets.supplemental);
+
+    const periodLabel = dashState.overallCountPeriod === 'ALL' ? 'All Time' : dashState.overallCountPeriod;
+
+    root.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Days Logged by Activity (${escapeHtml(periodLabel)})</h2>
+          <p class="card-subtitle">Unique calendar days per activity — multiple workouts on the same day count as 1 day.</p>
+        </div>
+        <div class="dash-controls-row">
+          <div class="segmented is-compact" role="group" aria-label="Activity Days Person Filter">
+            <button type="button" class="segmented-btn ${dashState.overallCountPerson === 'Me' ? 'is-active' : ''}" data-ov-person="Me">${escapeHtml(meLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.overallCountPerson === 'Her' ? 'is-active' : ''}" data-ov-person="Her">${escapeHtml(herLabel)}</button>
+            <button type="button" class="segmented-btn ${dashState.overallCountPerson === 'All' ? 'is-active' : ''}" data-ov-person="All">All</button>
+          </div>
+          <select id="overallCountPeriodSelect" class="select year-select" aria-label="Activity Days Timeframe">
+            <option value="ALL" ${dashState.overallCountPeriod === 'ALL' ? 'selected' : ''}>All Time</option>
+            ${years.map((y) => `<option value="${y}" ${String(dashState.overallCountPeriod) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-tile">
+          <div class="stat-label">Running Days</div>
+          <div class="stat-value" style="color:var(--accent-strong);">${buckets.running.days.size.toLocaleString()}</div>
+          <div class="stat-sub">${buckets.running.entries.toLocaleString()} total runs</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Swimming Days</div>
+          <div class="stat-value" style="color:var(--cardio-strong);">${buckets.swimming.days.size.toLocaleString()}</div>
+          <div class="stat-sub">${buckets.swimming.entries.toLocaleString()} total swims</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Lifting Days</div>
+          <div class="stat-value" style="color:var(--strength-strong);">${buckets.lifting.days.size.toLocaleString()}</div>
+          <div class="stat-sub">${buckets.lifting.entries.toLocaleString()} sets logged</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Supplemental Days</div>
+          <div class="stat-value">${buckets.supplemental.days.size.toLocaleString()}</div>
+          <div class="stat-sub">${buckets.supplemental.entries.toLocaleString()} sessions</div>
+        </div>
+      </div>
+
+      <div class="chart-wrap-tall" style="margin-top:16px;">
+        <canvas id="overallActivityDaysChart" aria-label="Days Logged by Activity Bar Chart"></canvas>
+      </div>
+    `;
+
+    root.querySelectorAll('[data-ov-person]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dashState.overallCountPerson = btn.getAttribute('data-ov-person');
+        renderOverallActivityDays(data, settings);
+      });
+    });
+
+    root.querySelector('#overallCountPeriodSelect')?.addEventListener('change', (e) => {
+      dashState.overallCountPeriod = e.target.value;
+      renderOverallActivityDays(data, settings);
+    });
+
+    destroyChart('overallActivityDays');
+    const canvas = document.getElementById('overallActivityDaysChart');
+    if (canvas && typeof global.Chart !== 'undefined') {
+      const colors = getChartColors();
+      const barColors = categories.map((_, idx) => colors.yearPalette[idx % colors.yearPalette.length]);
+
+      dashState.charts.overallActivityDays = new global.Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: categories.map((c) => c.label),
+          datasets: [
+            {
+              label: 'Unique Days Logged',
+              data: categories.map((c) => c.days.size),
+              backgroundColor: barColors,
+              borderRadius: 8,
+              maxBarThickness: 56,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: colors.tooltipBg,
+              callbacks: {
+                label: (ctx) => {
+                  const cat = categories[ctx.dataIndex];
+                  return `${cat.days.size} unique day${cat.days.size === 1 ? '' : 's'} (${cat.entries} logged entries)`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { color: colors.text, font: { size: 12, weight: '700' } },
+            },
+            y: {
+              beginAtZero: true,
+              grid: { color: colors.grid },
+              ticks: {
+                color: colors.text,
+                precision: 0,
+                callback: (v) => `${v} days`,
+              },
+            },
+          },
+        },
+      });
+    }
   }
 
   /* ==========================================================================
@@ -2430,8 +2618,8 @@
      ========================================================================== */
 
   function renderView(viewName, data, settings) {
-    if (viewName === 'home') {
-      renderHomeMovement(data, settings);
+    if (viewName === 'overall') {
+      renderOverallTab(data, settings);
     } else if (viewName === 'running') {
       renderRunningTab(data, settings);
     } else if (viewName === 'swimming') {

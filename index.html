@@ -22,11 +22,12 @@
         <img src="./assets/icon.svg" alt="" class="brand-mark" />
         <div class="brand-text">
           <h1 class="brand-title">2027 Tracker</h1>
-          <p class="brand-subtitle">Running • Swimming • Lifting</p>
+          <p class="brand-subtitle">Overall • Running • Swimming • Lifting</p>
         </div>
       </div>
 
       <nav class="desktop-nav" aria-label="Primary">
+        <button type="button" class="desktop-nav-btn" data-view="overall">Overall</button>
         <button type="button" class="desktop-nav-btn is-active" data-view="running">Running</button>
         <button type="button" class="desktop-nav-btn" data-view="swimming">Swimming</button>
         <button type="button" class="desktop-nav-btn" data-view="lifting">Lifting</button>
@@ -114,9 +115,12 @@
         </div>
         <div id="supplementalTabRoot"></div>
       </div>
+    </section>
 
-      <!-- All-Activity 30-Minute Daily Movement Heatmap -->
-      <div class="card" id="homeMovementRoot"></div>
+    <!-- VIEW 1B: OVERALL DASHBOARD (30-Min Daily Movement Heatmap + Unique Activity Days Chart) -->
+    <section id="view-overall" class="view-section hidden" aria-label="Overall Dashboard">
+      <div class="card" id="overallMovementRoot"></div>
+      <div class="card" id="overallActivityDaysRoot"></div>
     </section>
 
     <!-- VIEW 2: RUNNING DASHBOARD (Default Startup Page) -->
@@ -143,8 +147,17 @@
     </section>
   </main>
 
-  <!-- Mobile Bottom Navigation (3 Dashboard Tabs; Log Exercises is in top header) -->
+  <!-- Mobile Bottom Navigation (4 Dashboard Tabs; Log Exercises is in top header) -->
   <nav class="mobile-nav" aria-label="Mobile Navigation">
+    <button type="button" class="mobile-nav-btn" data-view="overall">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="7" height="7" rx="1" />
+        <rect x="14" y="3" width="7" height="7" rx="1" />
+        <rect x="14" y="14" width="7" height="7" rx="1" />
+        <rect x="3" y="14" width="7" height="7" rx="1" />
+      </svg>
+      <span>Overall</span>
+    </button>
     <button type="button" class="mobile-nav-btn is-active" data-view="running">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="13" cy="4" r="2" />

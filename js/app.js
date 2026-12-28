@@ -7,7 +7,7 @@
 
   const App = (global.FitnessApp = global.FitnessApp || {});
 
-  const VIEWS = ['home', 'running', 'swimming', 'lifting'];
+  const VIEWS = ['home', 'overall', 'running', 'swimming', 'lifting'];
 
   const state = {
     view: 'running',

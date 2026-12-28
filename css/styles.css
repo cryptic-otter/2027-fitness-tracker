@@ -1405,8 +1405,8 @@ button {
   background: var(--bg-elevated);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding: 6px 8px env(safe-area-inset-bottom);
+  grid-template-columns: repeat(4, 1fr);
+  padding: 6px 6px env(safe-area-inset-bottom);
 }
 
 .mobile-nav-btn {
